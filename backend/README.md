@@ -80,6 +80,8 @@ Deploy defaults to empty `teams`, `members`, and `accounts` with 179FC-14's vali
 
 Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI uses ephemeral MongoDB; live Atlas readiness remains separate.
 
+`src/main.ts` exports the single startup Promise after database initialization and `listen`. The ESM Vercel entrypoint awaits that Promise before module/server detection; a side-effect-only import can finish while the database is still connecting and cause `No exports found` / `FUNCTION_INVOCATION_FAILED`. Local startup remains automatic. The Database smoke test exercises this actual bootstrap and closes the returned Nest application.
+
 ## Test Commands
 
 Run all commands from `backend/` after `npm ci`.
