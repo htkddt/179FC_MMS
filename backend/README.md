@@ -13,7 +13,7 @@ This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold 
 
 ## MongoDB foundation
 
-The backend now has a local MongoDB connection foundation. It uses the official MongoDB Node.js driver in `src/database/` instead of an ODM because this ticket does not introduce a member schema, collection model, or repository contract. The driver provides one small Nest provider for connection lifecycle and leaves future domain-model choices open.
+The backend has a local MongoDB connection foundation using the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs local account/member/team collection validators and indexes and seeds a synthetic graph; no business API or repository/authentication contract is implemented yet.
 
 `DatabaseConfigModule` loads `backend/.env`, validates the database contract before providers are created, and reports only variable names in validation errors. `DatabaseClientService` connects with an explicit timeout, pings the configured database during startup, and closes its client when Nest shuts down. Startup fails with a safe, generic message if MongoDB is unavailable; no URI or credential is written to application logs.
 
@@ -49,6 +49,7 @@ npm run start:dev
 - `backend/.env` is intentionally ignored. Do not add secrets to `.env.example`; its local URI is `mongodb://127.0.0.1:27017` and its local-only database name is `179fc_mms_local`.
 - After Kiet Huynh has started MongoDB manually and reviewed the target database name, install the Python importer dependencies with `python -m pip install pymongo quickjs`, then run `npm run database:import-mocks` to import all current synthetic exports under `frontend/src/mocks/`. It is idempotent for imported records and refuses non-loopback URIs or a database name not ending in `_local`. See [`../scripts/database/README.md`](../scripts/database/README.md) for collection mapping and manual cleanup behavior.
 - The frontend is not connected to backend APIs by this ticket. It continues to read browser/module mocks even after those same synthetic datasets are imported into local MongoDB.
+- `npm run database:seed` seeds 8 teams, 30 members and 30 accounts with stable IDs. `accounts.role` is `club_admin` or `member`, separate from the member's display job title. Both the seed and importer require `DATABASE_ENABLED=true`, a single loopback URI without options and a `_local` database. They share guarded domain writes; existing imported members are enriched in place. See [schema/ownership mapping](../scripts/database/README.md#accountmemberteam-schema-and-seed) and the [separate Python database suites](../tests/database/README.md). These suites run only through explicit local commands and are excluded from CI; backend Node tests still set `DATABASE_ENABLED=false`.
 - The backend requires Node.js 26.x. This major exceeds the MongoDB driver's minimum baseline and is pinned in `package.json` and the pull-request workflow so local, CI, and Vercel builds use the same major while Vercel applies minor and security patch updates.
 - The Nest CLI currently requires TypeScript 6, which is pinned in `package.json`.
 - Use the committed `package-lock.json` for repeatable installs.
@@ -74,7 +75,7 @@ npm run test:deployment
 
 Tests use Node's built-in test runner with `ts-node/register` in transpile-only runtime mode, using the test-only compiler configuration. `test:ci` still runs the Nest production build before the suites. The integration script uses `cross-env` to expose `backend/node_modules` to the centralized test directory on Windows and CI. `supertest` sends requests through a temporary OS-assigned loopback listener and releases that listener when each request settles. The production bootstrap and integration suite share `src/app.config.ts`, preventing the test from silently using a different `ValidationPipe` setup.
 
-The integration suite has a ten-second suite timeout and always calls `app.close()` after its cases. Supertest releases each temporary loopback listener when its request settles; the `after` hook's `app.close()` call closes the Nest application and remaining Nest handles. No fixed test port, database, production credential, or member record is used. Node's runner writes failures to standard output and creates no repository artifact. There is no coverage threshold or coverage claim yet because no coverage baseline has been established. Database integration testing is intentionally deferred and is not represented as passing by these commands.
+The integration suite has a ten-second suite timeout and always calls `app.close()` after its cases. Supertest releases each temporary loopback listener when its request settles; the `after` hook's `app.close()` call closes the Nest application and remaining Nest handles. No fixed test port, database, production credential, or member record is used. Node's runner writes failures to standard output and creates no repository artifact. There is no coverage threshold or coverage claim yet because no coverage baseline has been established. Python database integration tests run separately under `../tests/database/` and are not represented as passing by these Node commands.
 
 ## Vercel Services and CI configuration
 
@@ -121,7 +122,7 @@ Implementation requirements:
 
 Do not add test source to this directory. All backend unit, integration, and end-to-end tests must be created in `../tests/backend/`.
 
-See [`../tests/backend/README.md`](../tests/backend/README.md) for test categories, lifecycle, synthetic-data policy, artifact policy, and the planned MongoDB extension. MongoDB integration coverage is not implemented by the current suites.
+See [`../tests/backend/README.md`](../tests/backend/README.md) for backend test categories, lifecycle, synthetic-data policy and artifact policy. MongoDB integration checks live separately under [`../tests/database/`](../tests/database/README.md); backend Node commands do not run them.
 
 ## Documentation Rule
 
