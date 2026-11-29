@@ -47,18 +47,9 @@ test('routes API traffic to NestJS before the Vite frontend catch-all', async ()
   ]);
   assert.equal(config.services.backend.root, 'backend');
   assert.equal(config.services.backend.framework, 'nestjs');
-  assert.deepEqual(config.services.backend.routes, [
-    {
-      src: '/api/(.*)',
-      transforms: [
-        {
-          type: 'request.path',
-          op: 'set',
-          args: '/$1',
-        },
-      ],
-    },
-  ]);
+  // Nest owns the public prefix; do not strip it a second time at ingress.
+  assert.equal(config.services.backend.routes, undefined);
+  assert.equal(config.services.backend.rewrites, undefined);
   assert.equal(config.services.frontend.root, 'frontend');
   assert.equal(config.services.frontend.framework, 'vite');
   assert.deepEqual(config.services.frontend.rewrites, [

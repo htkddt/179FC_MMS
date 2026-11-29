@@ -103,10 +103,10 @@ test('Vercel artifact resolves production dependencies from its handler', { time
         once(child, 'message', { signal: controller.signal }),
         exited.then(([code]) => { throw new Error(`Function exited (${code}): ${output}`); }),
       ]);
-      const response = await fetch(`${message.url}/health`);
+      const response = await fetch(`${message.url}/api/health`);
       assert.equal(response.status, 200, output);
       assert.deepEqual(await response.json(), { service: '179fc-mms-backend', status: 'ok' });
-      const readiness = await fetch(`${message.url}/health/ready`);
+      const readiness = await fetch(`${message.url}/api/health/ready`);
       assert.equal(readiness.status, 503);
       assert.deepEqual(await readiness.json(), {
         service: '179fc-mms-backend', status: 'not_ready', database: 'disabled',

@@ -14,6 +14,7 @@ async function bootstrap(): Promise<INestApplication> {
 
     if (process.env.VERCEL === '1') {
       // The explicit request handler is served by Vercel's HTTP runtime.
+      app.setGlobalPrefix('api');
       await app.init();
     } else {
       const port = process.env.PORT ?? 3000;

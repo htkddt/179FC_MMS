@@ -11,12 +11,13 @@ test('Vercel bootstrap initializes an HTTP handler without binding an applicatio
     assert.equal(app.getHttpServer().listening, false);
     const handler = app.getHttpAdapter().getInstance();
     assert.equal(typeof handler, 'function');
-    const health = await request(handler).get('/health').expect(200);
+    const health = await request(handler).get('/api/health').expect(200);
     assert.deepEqual(health.body, { service: '179fc-mms-backend', status: 'ok' });
-    const readiness = await request(handler).get('/health/ready').expect(503);
+    const readiness = await request(handler).get('/api/health/ready').expect(503);
     assert.deepEqual(readiness.body, {
       service: '179fc-mms-backend', status: 'not_ready', database: 'disabled',
     });
+    await request(handler).get('/health').expect(404);
     assert.equal(app.getHttpServer().listening, false);
   } finally {
     await app.close();
