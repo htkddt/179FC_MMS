@@ -78,18 +78,18 @@ test('Vercel artifact resolves production dependencies from its handler', { time
   }
   t.diagnostic(`handler=${lambda.handler}; ${Object.keys(pkg.dependencies).length} production dependencies resolve inside artifact`);
 
-  await t.test('isolated Linux function serves health without require(ESM)', {
+  await t.test('isolated Linux artifact exports a handler without listening and serves health', {
     // Vercel runs Linux. Upstream 28.0.0 emits malformed CJS shim separators on
     // Windows; the dependency-layout assertion above still runs on every OS.
     skip: process.platform === 'win32' && 'Upstream Vercel CJS shims require Linux; run in WSL or Backend CI',
     timeout: 15_000,
   }, async () => {
-    const child = fork(handler, [], {
+    const child = fork(fileURLToPath(new URL('./fixtures/exported-handler.mjs', import.meta.url)), [handler], {
       cwd: artifact,
       // Reproduce ERR_REQUIRE_ESM instead of silently relying on local Node's
       // default support for synchronous ESM loading from CommonJS.
-      execArgv: ['--no-require-module', '--require', fileURLToPath(new URL('./fixtures/ephemeral-listener.cjs', import.meta.url))],
-      env: { ...process.env, DATABASE_ENABLED: 'false', NODE_PATH: '', NODE_ENV: 'production' },
+      execArgv: ['--no-require-module'],
+      env: { ...process.env, VERCEL: '1', DATABASE_ENABLED: 'false', NODE_PATH: '', NODE_ENV: 'production' },
       silent: true,
     });
     let output = '';

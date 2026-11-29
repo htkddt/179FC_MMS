@@ -12,8 +12,13 @@ async function bootstrap(): Promise<INestApplication> {
     configureHttpApplication(app);
     app.enableShutdownHooks();
 
-    const port = process.env.PORT ?? 3000;
-    await app.listen(port);
+    if (process.env.VERCEL === '1') {
+      // The explicit request handler is served by Vercel's HTTP runtime.
+      await app.init();
+    } else {
+      const port = process.env.PORT ?? 3000;
+      await app.listen(port);
+    }
     return app;
   } catch (error: unknown) {
     await app?.close().catch(() => undefined);
