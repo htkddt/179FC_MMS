@@ -15,7 +15,7 @@ This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold 
 
 The backend has a local MongoDB connection foundation using the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs local account/member/team collection validators and indexes and seeds a synthetic graph; no business API or repository/authentication contract is implemented yet.
 
-`DatabaseConfigModule` loads `backend/.env`, validates the database contract before providers are created, and reports only variable names in validation errors. `DatabaseClientService` connects with an explicit timeout, pings the configured database during startup, and closes its client when Nest shuts down. Startup fails with a safe, generic message if MongoDB is unavailable; no URI or credential is written to application logs.
+`DatabaseConfigModule` loads `backend/.env`, validates the database contract before providers are created, and reports only variable names in validation errors. `DatabaseClientService` connects with an explicit timeout, pings the configured database during startup, and closes its client when Nest shuts down. Startup fails with a fixed diagnostic category (TLS, DNS, authentication, authorization, network, selection timeout, or unknown); raw driver errors, topology, URI and credentials are never forwarded to application logs.
 
 ## Directory Structure
 
@@ -65,7 +65,7 @@ The backend accepts both local `mongodb://` and Atlas `mongodb+srv://` through t
 | Vercel Preview | `.env.preview.example` | `179fc_mms_preview` | Preview-only user and allowed backend egress |
 | Vercel Production | `.env.production.example` | `179fc_mms` | Separate production user and allowed backend egress |
 
-Use ignored `backend/.env` locally or server-side Vercel variables scoped to the correct environment. Set `DATABASE_ENABLED=true`, `DATABASE_URI`, `DATABASE_NAME` and optionally `DATABASE_CONNECT_TIMEOUT_MS=10000` for Atlas. Cloud URIs must be Secret variables; never prefix them `VITE_`/`NEXT_PUBLIC_` or commit values to examples. Environment changes apply to new deployments; configured variables alone do not verify a running deployment.
+Use ignored `backend/.env` locally or server-side Vercel variables scoped to the correct environment. Set `DATABASE_ENABLED=true`, `DATABASE_URI`, `DATABASE_NAME` and `DATABASE_CONNECT_TIMEOUT_MS=5000` for the Vercel templates. The timeout must leave room for imports/cleanup within the platform's initialization budget; increasing a database timeout beyond that budget can hide the underlying failure behind an initialization timeout. Cloud URIs must be Secret variables; never prefix them `VITE_`/`NEXT_PUBLIC_` or commit values to examples. Environment changes apply to new deployments; configured variables alone do not verify a running deployment.
 
 Runtime users need `readWrite` only on their database, scoped to the intended cluster. A one-time schema initializer needs collection/index/validator administration privileges; keep its credential separate and out of Vercel runtime configuration. Atlas CLI login does not authenticate a database connection. Permit the backend's actual egress in Atlas; a laptop allowlist does not authorize Vercel. Keep TLS verification enabled and avoid unrestricted network access.
 
@@ -81,6 +81,10 @@ Deploy defaults to empty `teams`, `members`, and `accounts` with 179FC-14's vali
 Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI uses ephemeral MongoDB; live Atlas readiness remains separate.
 
 `src/main.ts` exports the single startup Promise after database initialization and `listen`. The ESM Vercel entrypoint awaits that Promise before module/server detection; a side-effect-only import can finish while the database is still connecting and cause `No exports found` / `FUNCTION_INVOCATION_FAILED`. Local startup remains automatic. The Database smoke test exercises this actual bootstrap and closes the returned Nest application.
+
+When initialization fails, bootstrap closes the application and rejects that Promise with only the safe message. It must not resolve without a listener: doing so causes Vercel's detector to report an additional initialization timeout. Rejection does not repair external connectivity or make readiness pass. A `TLS_HANDSHAKE_FAILED` category identifies the failed stage, not a proven allowlist/password cause. Verify DNS, TCP, certificate/SNI negotiation and the actual source egress independently before changing network configuration. Never substitute Atlas shared infrastructure hostnames into the application's cluster URI.
+
+Vercel's default outbound IPs are dynamic; allowing a laptop's `/32` does not cover Preview. [Static IPs](https://vercel.com/docs/networking/static-ips) require Pro/Enterprise and a paid add-on. Obtain approval for the network/cost option before enabling it; configure all assigned egress IPs in Atlas, then deploy a new Preview. Keep TLS verification and deployment protection enabled. A verified local TLS failure before authentication also needs investigation by the network owner or Atlas support; a Vercel network change alone does not prove that failure resolved. Use [Atlas connection troubleshooting](https://www.mongodb.com/docs/atlas/troubleshoot-connection/) and require a successful empty initializer plus exact-SHA Preview readiness before claiming cloud connectivity.
 
 ## Test Commands
 

@@ -25,6 +25,8 @@ tests/backend/
 
 `unit/` is for deterministic logic that does not construct a Nest application. `integration/` is for application-module and HTTP contract checks. The initial integration suite covers `GET /health`, its exact response shape, an accepted synthetic payload, and a rejected payload with an invalid value and a non-whitelisted property.
 
+`unit/database-startup.test.ts` covers nested TLS/DNS/authentication/authorization/network/timeout classification, unknown/cyclic failures, failed-client cleanup and credential redaction. The driver is mocked; it makes no connection. `integration/startup-failure.test.ts` runs the actual bootstrap in a foreground child against an ephemeral loopback peer which closes sockets before authentication. It requires exit 1 before the timeout, a safe category, no credential/URI in captured output, and no successful listener startup. The child and peer are cleaned up within the test. These checks run through the ordinary unit/integration commands and do not replace the live MongoDB readiness smoke test.
+
 ## Lifecycle and Data Policy
 
 The integration suite constructs a Nest application with `@nestjs/testing`, applies the same `configureHttpApplication` function as `backend/src/main.ts`, and calls `app.init()`. The test does not call production `app.listen`; Supertest temporarily binds an OS-assigned loopback listener for each HTTP request and releases it when that request settles. The `after` hook calls `app.close()` to close the Nest application and remaining Nest handles. The suite timeout is ten seconds, it never uses port `3000`, and it requires no external service.

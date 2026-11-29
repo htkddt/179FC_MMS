@@ -12,8 +12,8 @@
     "database:seed-local": "python ../scripts/database/seed-local.py --target local",
     "database:seed-deploy": "python ../scripts/database/seed-local.py --target deploy",
     "test:database": "cross-env DATABASE_ENABLED=true NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/database/backend-readiness.test.ts",
-    "test:unit": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/unit/app.service.test.ts",
-    "test:integration": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/http-bootstrap.test.ts",
+    "test:unit": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/unit/app.service.test.ts ../tests/backend/unit/database-startup.test.ts",
+    "test:integration": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/http-bootstrap.test.ts ../tests/backend/integration/startup-failure.test.ts",
     "test": "npm run test:unit && npm run test:integration",
     "test:ci": "npm run build && npm run test",
     "test:deployment": "npm run build && node --test ../tests/deployment/*.test.mjs"
