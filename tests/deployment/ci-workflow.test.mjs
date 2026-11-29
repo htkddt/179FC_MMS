@@ -54,10 +54,10 @@ test("gates backend tests on Build and prepares each runner independently", asyn
   const backend = await readWorkflow("backend-ci.yml");
   const jobs = [...backend.matchAll(/^  (\w+):\n    name: (.+)\n/gm)];
   assert.deepEqual(jobs.map(([, id, name]) => [id, name]), [
-    ["build", "Build"], ["test", "Test"],
+    ["build", "Build"], ["test", "Test"], ["database", "Database"],
   ]);
   const build = backend.slice(jobs[0].index, jobs[1].index);
-  const testJob = backend.slice(jobs[1].index);
+  const testJob = backend.slice(jobs[1].index, jobs[2].index);
   assert.match(testJob, /^  test:\n    name: Test\n    needs: build\n/);
   // Default success gating must not be bypassed at job or step level.
   assert.doesNotMatch(backend, /^\s+(if|continue-on-error):/m);
@@ -79,6 +79,19 @@ test("gates backend tests on Build and prepares each runner independently", asyn
   )).scripts;
   assert.equal(scripts.test, "npm run test:unit && npm run test:integration");
   assert.equal(scripts["test:deployment"], "npm run build && node --test ../tests/deployment/*.test.mjs");
+});
+
+test("runs database checks against an isolated MongoDB service without cloud credentials", async () => {
+  const backend = await readWorkflow("backend-ci.yml");
+  const database = backend.slice(backend.indexOf('\n  database:'));
+  assert.match(database, /name: Database\n    needs: build/);
+  assert.match(database, /image: mongo:8\.0/);
+  assert.match(database, /--health-cmd/);
+  assert.match(database, /RUN_DATABASE_TESTS: 'true'/);
+  assert.match(database, /DATABASE_URI: mongodb:\/\/127\.0\.0\.1:27017/);
+  assert.match(database, /run: python -m unittest discover -s tests\/database/);
+  assert.match(database, /run: npm run test:database/);
+  assert.doesNotMatch(database, /secrets\.|mongodb\+srv|continue-on-error/);
 });
 
 test("owns cancellation in the caller and grants only read permission to callees", async () => {

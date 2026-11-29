@@ -47,6 +47,26 @@ class SeedMongoTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         self.assertEqual(9, self.db.teams.count_documents({}))
 
+    def test_empty_initializer_is_repeatable_and_refuses_to_touch_seeded_data(self):
+        for _ in range(2):
+            counts = seed.seed_database(self.uri, self.name, initialize_only=True)
+            self.assertEqual({"teams": 0, "members": 0, "accounts": 0}, counts)
+            self.assertEqual({"teams", "members", "accounts"}, set(self.db.list_collection_names()))
+            self.assertTrue(all(self.db[name].count_documents({}) == 0 for name in counts))
+        seed.seed_database(self.uri, self.name, fixture())
+        before = self.snapshot()
+        with self.assertRaises(seed.SeedError):
+            seed.seed_database(self.uri, self.name, initialize_only=True)
+        self.assertEqual(before, self.snapshot())
+
+    def test_empty_initializer_refuses_unrelated_existing_data_before_any_ddl(self):
+        self.db.unrelated.insert_one({"sentinel": "synthetic"})
+        before = self.snapshot()
+        with self.assertRaises(seed.SeedError):
+            seed.seed_database(self.uri, self.name, initialize_only=True)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(["unrelated"], self.db.list_collection_names())
+
     def test_legacy_imported_member_is_enriched_in_place(self):
         old = copy.deepcopy(fixture()["members"][0])
         del old["teamId"]

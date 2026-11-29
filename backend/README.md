@@ -49,11 +49,36 @@ npm run start:dev
 - `backend/.env` is intentionally ignored. Do not add secrets to `.env.example`; its local URI is `mongodb://127.0.0.1:27017` and its local-only database name is `179fc_mms_local`.
 - After Kiet Huynh has started MongoDB manually and reviewed the target database name, install the Python importer dependencies with `python -m pip install pymongo quickjs`, then run `npm run database:import-mocks` to import all current synthetic exports under `frontend/src/mocks/`. It is idempotent for imported records and refuses non-loopback URIs or a database name not ending in `_local`. See [`../scripts/database/README.md`](../scripts/database/README.md) for collection mapping and manual cleanup behavior.
 - The frontend is not connected to backend APIs by this ticket. It continues to read browser/module mocks even after those same synthetic datasets are imported into local MongoDB.
-- `npm run database:seed` seeds 8 teams, 30 members and 30 accounts with stable IDs. `accounts.role` is `club_admin` or `member`, separate from the member's display job title. Both the seed and importer require `DATABASE_ENABLED=true`, a single loopback URI without options and a `_local` database. They share guarded domain writes; existing imported members are enriched in place. See [schema/ownership mapping](../scripts/database/README.md#accountmemberteam-schema-and-seed) and the [separate Python database suites](../tests/database/README.md). These suites run only through explicit local commands and are excluded from CI; backend Node tests still set `DATABASE_ENABLED=false`.
+- `npm run database:seed` (or `database:seed-local`) seeds 8 teams, 30 members and 30 accounts with stable IDs in a guarded loopback `_local` database. `accounts.role` remains separate from member job titles. `database:seed-deploy` instead initializes empty domain schema/indexes on an explicitly confirmed Atlas target. See [schema/ownership mapping](../scripts/database/README.md#accountmemberteam-schema-and-seed). The dedicated Database CI job now runs the Python suites and a real backend readiness check; ordinary backend unit/artifact tests retain `DATABASE_ENABLED=false`.
 - The backend requires Node.js 26.x. This major exceeds the MongoDB driver's minimum baseline and is pinned in `package.json` and the pull-request workflow so local, CI, and Vercel builds use the same major while Vercel applies minor and security patch updates.
 - The Nest CLI currently requires TypeScript 6, which is pinned in `package.json`.
 - Use the committed `package-lock.json` for repeatable installs.
 - The API uses Nest's `ValidationPipe`, so `class-transformer` and `class-validator` are runtime dependencies.
+
+## Atlas and environment configuration
+
+The backend accepts both local `mongodb://` and Atlas `mongodb+srv://` through the same `DATABASE_URI` contract. Map a downloaded `MONGODB_URI` to `DATABASE_URI`; `MONGODB_USERNAME`/`MONGODB_PASSWORD` are not separate application settings. `DATABASE_NAME` is required even when a URI has no database path. Startup only connects/pings and never seeds or creates schema automatically.
+
+| Environment | Template | Database | Boundary |
+| --- | --- | --- | --- |
+| Local / Vercel Development | `.env.example` | `179fc_mms_local` | Manually managed loopback MongoDB |
+| Vercel Preview | `.env.preview.example` | `179fc_mms_preview` | Preview-only user and allowed backend egress |
+| Vercel Production | `.env.production.example` | `179fc_mms` | Separate production user and allowed backend egress |
+
+Use ignored `backend/.env` locally or server-side Vercel variables scoped to the correct environment. Set `DATABASE_ENABLED=true`, `DATABASE_URI`, `DATABASE_NAME` and optionally `DATABASE_CONNECT_TIMEOUT_MS=10000` for Atlas. Cloud URIs must be Secret variables; never prefix them `VITE_`/`NEXT_PUBLIC_` or commit values to examples. Environment changes apply to new deployments; configured variables alone do not verify a running deployment.
+
+Runtime users need `readWrite` only on their database, scoped to the intended cluster. A one-time schema initializer needs collection/index/validator administration privileges; keep its credential separate and out of Vercel runtime configuration. Atlas CLI login does not authenticate a database connection. Permit the backend's actual egress in Atlas; a laptop allowlist does not authorize Vercel. Keep TLS verification enabled and avoid unrestricted network access.
+
+From the repository root, use a private file made from the corresponding template, plus independent exact `DATABASE_DEPLOY_HOST` and `DATABASE_DEPLOY_NAME` confirmations:
+
+```powershell
+python scripts/database/seed-local.py --target deploy --env-file backend/.env.preview --dry-run
+python scripts/database/seed-local.py --target deploy --env-file backend/.env.preview
+```
+
+Deploy defaults to empty `teams`, `members`, and `accounts` with 179FC-14's validators/indexes. It refuses any nonempty target database before schema changes. Synthetic cloud seed requires `--include-synthetic` and a confirmed `_preview` database; production synthetic seed is refused. The frontend mock importer remains local-only. See [deploy guards and recovery](../scripts/database/README.md#atlas-deploy-mode).
+
+Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI uses ephemeral MongoDB; live Atlas readiness remains separate.
 
 ## Test Commands
 
@@ -65,6 +90,7 @@ npm run test:integration
 npm test
 npm run test:ci
 npm run test:deployment
+npm run test:database
 ~~~
 
 - `test:unit` runs isolated service checks without an HTTP server or external service.
@@ -73,7 +99,9 @@ npm run test:deployment
 - `test:ci` runs `npm run build` followed by the complete test suite as a local combined command. Backend CI instead has separate Build and Test jobs: Build runs `npm ci` and `npm run build`; Test uses `needs: build`, installs dependencies independently, then runs `npm test` and `npm run test:deployment`. The latter rebuilds `dist/` on the Test runner for packaging checks; build output is not shared between runners. Build failure skips Test without a condition override.
 - `test:deployment` build backend rồi kiểm tra `vercel.json`, Backend/Frontend CI, việc gỡ GitHub Pages deployment actions/permissions và artifact Vercel thực tế. Glob `../tests/deployment/*.test.mjs` chạy cả suite orchestration chung `ci-workflow.test.mjs`; suite này không chạy trong frontend `npm test`. Source nằm trong `../tests/deployment/`; builder `@vercel/backends@28.0.0` chỉ là devDependency phục vụ regression test.
 
-Tests use Node's built-in test runner with `ts-node/register` in transpile-only runtime mode, using the test-only compiler configuration. `test:ci` still runs the Nest production build before the suites. The integration script uses `cross-env` to expose `backend/node_modules` to the centralized test directory on Windows and CI. `supertest` sends requests through a temporary OS-assigned loopback listener and releases that listener when each request settles. The production bootstrap and integration suite share `src/app.config.ts`, preventing the test from silently using a different `ValidationPipe` setup.
+`test:database` separately starts the real Nest module against an explicit loopback URI and disposable `179fc_*_local` database, checks HTTP readiness and closes app/driver handles. The Database CI job provides MongoDB 8.0 and the opted-in Python suites after Build, with no Atlas/Vercel credential. Service, connection, test and readiness failures fail the job.
+
+Tests use Node's built-in test runner with `ts-node/register` and the test-only compiler configuration. `test:ci` builds and runs the isolated Node suites; Database checks run separately. The integration script uses `cross-env` to expose `backend/node_modules` to the centralized tests on Windows and CI. Supertest uses an OS-assigned loopback listener. Production bootstrap and integration tests share `src/app.config.ts`.
 
 The integration suite has a ten-second suite timeout and always calls `app.close()` after its cases. Supertest releases each temporary loopback listener when its request settles; the `after` hook's `app.close()` call closes the Nest application and remaining Nest handles. No fixed test port, database, production credential, or member record is used. Node's runner writes failures to standard output and creates no repository artifact. There is no coverage threshold or coverage claim yet because no coverage baseline has been established. Python database integration tests run separately under `../tests/database/` and are not represented as passing by these Node commands.
 

@@ -39,7 +39,7 @@ export class DatabaseClientService implements OnModuleInit, OnModuleDestroy {
     } catch {
       await client.close().catch(() => undefined);
       throw new Error(
-        'MongoDB connection failed during startup. Check the local MongoDB service and database configuration.',
+        'MongoDB connection failed during startup. Check MongoDB connectivity and database configuration.',
       );
     }
   }

@@ -37,6 +37,6 @@ There is no coverage threshold or coverage report yet: a baseline has not been e
 
 ## MongoDB test boundary
 
-MongoDB local connectivity is implemented for the application, but database integration testing is explicitly deferred. The existing `test:unit` and `test:integration` scripts set `DATABASE_ENABLED=false`, so they retain their isolated lifecycle and do not contact a local database.
+The existing `test:unit` and `test:integration` scripts set `DATABASE_ENABLED=false`, retaining their isolated lifecycle. The separate Database CI job enables disposable MongoDB and runs `tests/database/` plus `npm run test:database` for actual HTTP readiness.
 
-When database coverage is scheduled, place database-specific tests, fixtures, and test-only configuration in `tests/database/`. Those suites must use a dedicated disposable test database or equivalent isolated service, create only synthetic records, set explicit connection and test timeouts, and close all database/app handles in teardown. Do not treat the current backend test commands as MongoDB coverage.
+Keep database tests/fixtures/configuration in `tests/database/`. They use disposable targets, synthetic records, explicit timeouts and closed database/app handles. See [database coverage and local reproduction](../database/README.md). Do not treat isolated backend `npm test` as MongoDB coverage.
