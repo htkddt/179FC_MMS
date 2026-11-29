@@ -8,6 +8,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "database:import-mocks": "python ../scripts/database/import-frontend-mocks.py",
+    "database:seed": "python ../scripts/database/seed-local.py",
     "test:unit": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/unit/app.service.test.ts",
     "test:integration": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/http-bootstrap.test.ts",
     "test": "npm run test:unit && npm run test:integration",

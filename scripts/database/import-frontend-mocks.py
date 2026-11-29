@@ -10,13 +10,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from database_seed import (
+    SeedError, apply_dataset, build_dataset, load_local_environment, validate_local_target,
+)
 
 
 CONNECT_TIMEOUT_MS = 5_000
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIRECTORY.parent.parent
-BACKEND_ROOT = PROJECT_ROOT / "backend"
 
 
 @dataclass(frozen=True)
@@ -44,52 +45,12 @@ MOCK_SOURCES = (
 )
 
 
-class ImporterError(Exception):
-    """A user-safe importer failure that never includes a database URI."""
+ImporterError = SeedError
 
 
 def read_environment_value(name: str) -> str:
     value = os.environ.get(name, "")
     return value.strip() if isinstance(value, str) else ""
-
-
-def load_local_environment() -> None:
-    environment_file = BACKEND_ROOT / ".env"
-    try:
-        contents = environment_file.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return
-
-    for line in contents.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-
-        name, value = stripped.split("=", 1)
-        name = name.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"\"", "'"}:
-            value = value[1:-1]
-        if name and name not in os.environ:
-            os.environ[name] = value
-
-
-def validate_local_target(uri: str, database_name: str) -> None:
-    if not database_name:
-        raise ImporterError("DATABASE_NAME is required.")
-    if not database_name.endswith("_local"):
-        raise ImporterError(
-            "The importer only accepts a DATABASE_NAME ending in _local."
-        )
-    if not uri:
-        raise ImporterError("DATABASE_URI is required.")
-
-    parsed_uri = urlparse(uri)
-    host = (parsed_uri.hostname or "").lower()
-    if parsed_uri.scheme != "mongodb" or host not in {"localhost", "127.0.0.1", "::1"}:
-        raise ImporterError(
-            "The importer only accepts a mongodb:// URI for localhost, 127.0.0.1, or ::1."
-        )
 
 
 def load_mock_export(source: MockSource) -> Any:
@@ -149,7 +110,10 @@ def source_result(source: MockSource, documents: list[dict[str, Any]]) -> dict[s
 def validate_mock_sources() -> list[dict[str, Any]]:
     results = []
     for source in MOCK_SOURCES:
-        results.append(source_result(source, create_documents(source, load_mock_export(source))))
+        value = load_mock_export(source)
+        if source.collection == "members":
+            build_dataset(value)
+        results.append(source_result(source, create_documents(source, value)))
     return results
 
 
@@ -161,6 +125,12 @@ def print_results(results: list[dict[str, Any]], action: str) -> None:
 
 
 def import_sources(uri: str, database_name: str) -> list[dict[str, Any]]:
+    validate_local_target(uri, database_name)
+    # Validate all source exports and the full domain graph before any database write.
+    prepared = [(source, create_documents(source, load_mock_export(source)))
+                for source in MOCK_SOURCES]
+    dataset = build_dataset(next(documents for source, documents in prepared
+                                 if source.collection == "members"))
     try:
         from pymongo import MongoClient, ReplaceOne
         from pymongo.errors import PyMongoError
@@ -172,15 +142,20 @@ def import_sources(uri: str, database_name: str) -> list[dict[str, Any]]:
     try:
         with MongoClient(
             uri,
+            directConnection=True,
             connectTimeoutMS=CONNECT_TIMEOUT_MS,
             serverSelectionTimeoutMS=CONNECT_TIMEOUT_MS,
+            socketTimeoutMS=CONNECT_TIMEOUT_MS,
         ) as client:
             database = client[database_name]
             database.command("ping")
+            apply_dataset(database, dataset)
             results = []
 
-            for source in MOCK_SOURCES:
-                documents = create_documents(source, load_mock_export(source))
+            for source, documents in prepared:
+                if source.collection == "members":
+                    results.append(source_result(source, documents))
+                    continue
                 source_label = f"{source.file}:{source.export_name}"
                 collection = database[source.collection]
 
@@ -207,7 +182,7 @@ def import_sources(uri: str, database_name: str) -> list[dict[str, Any]]:
             return results
     except PyMongoError as error:
         raise ImporterError(
-            "Cannot connect to the local MongoDB target. Check the local service and database configuration."
+            "Local import failed. Check MongoDB, schema/index conflicts and permissions."
         ) from error
 
 
@@ -228,7 +203,7 @@ def main() -> int:
         return 0
 
     load_local_environment()
-    if read_environment_value("DATABASE_ENABLED").lower() == "false":
+    if read_environment_value("DATABASE_ENABLED").lower() != "true":
         raise ImporterError("DATABASE_ENABLED must be true when importing frontend mocks.")
 
     uri = read_environment_value("DATABASE_URI")

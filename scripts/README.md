@@ -16,6 +16,7 @@ scripts/
 
 ## Implemented database automation
 
+- `database/seed-local.py` validates/seeds the synthetic account/member/team graph with stable IDs, MongoDB validators/indexes and relationship preflight. It shares domain writes with the importer through `database/database_seed.py`; repeated runs preserve unrelated and stale domain records. Use `--dry-run` for offline validation, and see [mapping and local-only guards](database/README.md) plus the separate [database test commands](../tests/database/README.md). No database suite is wired into CI.
 - `database/import-frontend-mocks.py` imports the synthetic exports in `frontend/src/mocks/` into the guarded local MongoDB target from `backend/.env`. Install `pymongo` and `quickjs`, then run `npm run database:import-mocks` from `backend/` only after Kiet Huynh has started the local MongoDB service manually. Its [database script documentation](database/README.md) lists mapping, input, safety guard, idempotency, and recovery behavior.
 
 ## Plan

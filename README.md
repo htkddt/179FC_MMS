@@ -68,6 +68,8 @@ Verify the API liveness at `GET http://127.0.0.1:3000/health` and database readi
 
 After Kiet Huynh has started MongoDB manually and reviewed the target database name, install the Python importer dependencies with `python -m pip install pymongo quickjs`, then run the optional `npm run database:import-mocks` command from `backend/`. It copies synthetic mock datasets into local collections with guarded, repeatable upserts. It does not connect the frontend to the backend: the frontend remains mock/localStorage-based until a future API integration feature changes it. See `backend/README.md` and `scripts/database/README.md` for the complete environment contract, collection mapping, and manual cleanup warning.
 
+`npm run database:seed` from `backend/` now installs local MongoDB validators/indexes and seeds 8 teams, 30 members and 30 accounts. Stable member IDs come from the synthetic mocks; `teamId` and `accounts.memberId` define relationships, while account role (`club_admin` / `member`) remains separate from member job title. Seed and importer share domain writes, require `DATABASE_ENABLED=true`, one loopback host and a `_local` database, and preserve unrelated/stale domain records. See [schema, ownership and recovery](scripts/database/README.md#accountmemberteam-schema-and-seed). Run offline validation with `python scripts/database/seed-local.py --dry-run`; run separate offline/live database suites using [these commands](tests/database/README.md). Database tests are excluded from CI, which keeps `DATABASE_ENABLED=false`; no database cloud deployment or business API is added.
+
 Stop MongoDB with the service manager or console process used for Kiet Huynh's manual installation. To destroy trial data, first confirm the intended local `DATABASE_NAME`, then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This operation is destructive and is not performed by this repository.
 
 ### Temporary frontend demo access
@@ -157,7 +159,7 @@ Stop MongoDB with the service manager or console process used for Kiet Huynh's m
 
 - Backend
 
-   From `backend/`, run `npm test` for the Node/`ts-node` unit and Nest integration checks, or `npm run test:ci` to build then run both suites. The integration test checks `GET /health` and the global `ValidationPipe`; Supertest temporarily binds an OS-assigned loopback listener for each request and releases it when that request settles. The scripts set `DATABASE_ENABLED=false`, and the `after` hook calls `app.close()` to close the Nest application and remaining handles, so the suite never uses the fixed production port `3000` or MongoDB. A failed check returns a non-zero exit code. Database integration testing is deferred.
+   From `backend/`, run `npm test` for the Node/`ts-node` unit and Nest integration checks, or `npm run test:ci` to build then run both suites. The integration test checks `GET /health` and the global `ValidationPipe`; Supertest temporarily binds an OS-assigned loopback listener for each request and releases it when that request settles. The scripts set `DATABASE_ENABLED=false`, and the `after` hook calls `app.close()` to close the Nest application and remaining handles, so the suite never uses the fixed production port `3000` or MongoDB. A failed check returns a non-zero exit code. Python database integration tests run separately using `tests/database/README.md` and are excluded from CI.
 
    To manually inspect a running API, `Invoke-WebRequest http://127.0.0.1:3000/health -UseBasicParsing` returns status `200` and JSON `{"service":"179fc-mms-backend","status":"ok"}`.
 
@@ -183,10 +185,10 @@ Stop MongoDB with the service manager or console process used for Kiet Huynh's m
 | Workstream | Planning | Foundation | Feature Development | Test Coverage | Current Result |
 | --- | --- | --- | --- | --- | --- |
 | Frontend | Complete | Complete | In progress | Initial coverage | Responsive guest-capable React portal with mock sign-in for protected Employees/Organization, dashboard, member directory/profile, interactive organization chart, posts, settings, help, and 179 Assist |
-| Backend | Complete | MongoDB local trial foundation | Feature APIs not started | Initial unit/integration coverage; database integration deferred | NestJS API with liveness/readiness endpoints, guarded local MongoDB lifecycle, and a synthetic mock importer; frontend is not yet wired to API data |
+| Backend | Complete | MongoDB local schemas and synthetic seed | Feature APIs not started | Node unit/integration and separate local Python database tests | NestJS health/readiness, guarded local MongoDB, account/member/team validators and seed; frontend remains on mocks |
 | Chatbot | Complete | Not started | Not started | Planned | FastAPI delivery plan |
 | Designs | Complete | Not started | Not started | Not started | Asset and handoff plan |
-| Scripts | Complete | Local mock importer complete | In progress | No script test runner | Guarded local MongoDB mock-data import script and component folders |
+| Scripts | Complete | Local seed and mock importer complete | In progress | Separate Python unittest suites under tests/database | Guarded synthetic seed/importer with shared domain ownership, indexes and validation |
 | Tests | Complete | In progress | In progress | Initial coverage | Centralized Node logic checks and Playwright Organization/profile interaction coverage |
 
 ## Next Actions
