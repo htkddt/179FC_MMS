@@ -10,7 +10,7 @@ test('backend connects to disposable MongoDB and reports ready over HTTP', { tim
     'Database smoke test requires a disposable local database name');
   const originalPort = process.env.PORT;
   process.env.PORT = '0';
-  const { startup } = await import('../../backend/src/main');
+  const { startup } = await import('../../../backend/src/main');
   const app = await startup;
   try {
     assert.ok(app, 'Backend startup must finish with a ready application');

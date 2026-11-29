@@ -2,23 +2,23 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const vercelConfigUrl = new URL('../../vercel.json', import.meta.url);
+const vercelConfigUrl = new URL('../../../vercel.json', import.meta.url);
 const backendWorkflowUrl = new URL(
-  '../../.github/workflows/backend-ci.yml',
+  '../../../.github/workflows/backend-ci.yml',
   import.meta.url,
 );
 const frontendWorkflowUrl = new URL(
-  '../../.github/workflows/frontend-ci.yml',
+  '../../../.github/workflows/frontend-ci.yml',
   import.meta.url,
 );
 const runsWorkflowUrl = new URL(
-  '../../.github/workflows/runs.yml',
+  '../../../.github/workflows/runs.yml',
   import.meta.url,
 );
-const backendPackageUrl = new URL('../../backend/package.json', import.meta.url);
-const frontendPackageUrl = new URL('../../frontend/package.json', import.meta.url);
-const backendPackageLockUrl = new URL('../../backend/package-lock.json', import.meta.url);
-const frontendPackageLockUrl = new URL('../../frontend/package-lock.json', import.meta.url);
+const backendPackageUrl = new URL('../../../backend/package.json', import.meta.url);
+const frontendPackageUrl = new URL('../../../frontend/package.json', import.meta.url);
+const backendPackageLockUrl = new URL('../../../backend/package-lock.json', import.meta.url);
+const frontendPackageLockUrl = new URL('../../../frontend/package-lock.json', import.meta.url);
 
 async function readVercelConfig() {
   return JSON.parse(await readFile(vercelConfigUrl, 'utf8'));

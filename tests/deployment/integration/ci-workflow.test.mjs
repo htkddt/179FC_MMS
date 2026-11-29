@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 
-const workflowsUrl = new URL("../../.github/workflows/", import.meta.url);
+const workflowsUrl = new URL("../../../.github/workflows/", import.meta.url);
 
 function normalizeWorkflowLineEndings(source) {
   return source.replace(/\r\n/g, "\n");
@@ -75,10 +75,10 @@ test("gates backend tests on Build and prepares each runner independently", asyn
   assert.match(testJob, /working-directory: backend\n        run: npm run test:deployment\n/);
   assert.doesNotMatch(testJob, /run: npm run test:ci/);
   const scripts = JSON.parse(await readFile(
-    new URL("../../backend/package.json", import.meta.url), "utf8",
+    new URL("../../../backend/package.json", import.meta.url), "utf8",
   )).scripts;
   assert.equal(scripts.test, "npm run test:unit && npm run test:integration");
-  assert.equal(scripts["test:deployment"], "npm run build && node --test ../tests/deployment/*.test.mjs");
+  assert.equal(scripts["test:deployment"], "npm run build && node --test ../tests/deployment/integration/*.test.mjs");
 });
 
 test("runs database checks against an isolated MongoDB service without cloud credentials", async () => {

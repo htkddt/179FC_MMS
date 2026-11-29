@@ -16,7 +16,10 @@ The backend uses Node's built-in test runner with `ts-node/register` in transpil
 ~~~text
 tests/backend/
 ├── integration/
-│   └── http-bootstrap.test.ts  # Health endpoint and ValidationPipe HTTP behavior
+│   ├── backend-readiness.test.ts # Real MongoDB readiness; separate test:database runner
+│   ├── http-bootstrap.test.ts   # Health endpoint and ValidationPipe HTTP behavior
+│   ├── startup-failure.test.ts  # Failed bootstrap cleanup and credential redaction
+│   └── vercel-bootstrap.test.ts # Exported handler and public API prefix
 ├── tsconfig.json                # Test-only TypeScript decorator settings
 ├── unit/
 │   └── app.service.test.ts     # Service-only health response
@@ -41,6 +44,6 @@ There is no coverage threshold or coverage report yet: a baseline has not been e
 
 ## MongoDB test boundary
 
-The existing `test:unit` and `test:integration` scripts set `DATABASE_ENABLED=false`, retaining their isolated lifecycle. The separate Database CI job enables disposable MongoDB and runs `tests/database/` plus `npm run test:database` for actual HTTP readiness.
+The existing `test:unit` and `test:integration` scripts set `DATABASE_ENABLED=false`, retaining their isolated lifecycle. `integration/backend-readiness.test.ts` belongs to backend integration because it awaits the real Nest bootstrap, connects to disposable MongoDB, checks HTTP `200` / `database: ready`, then closes app/driver handles. Run it separately with `npm run test:database` from `backend/`; the ordinary integration command names its isolated files explicitly and does not include this MongoDB-dependent case. The Database CI job provides MongoDB and calls this same runner after the Python suites.
 
-Keep database tests/fixtures/configuration in `tests/database/`. They use disposable targets, synthetic records, explicit timeouts and closed database/app handles. See [database coverage and local reproduction](../database/README.md). Do not treat isolated backend `npm test` as MongoDB coverage.
+Python seed, initializer and schema tests/fixtures/configuration remain in `tests/database/`; backend HTTP readiness stays here. Both use disposable targets, synthetic records, explicit timeouts and closed handles. See [database coverage and local reproduction](../database/README.md). Do not treat isolated backend `npm test` as MongoDB coverage.

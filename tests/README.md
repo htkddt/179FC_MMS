@@ -11,6 +11,7 @@ tests/
 ├── backend/    # NestJS unit, integration, and end-to-end tests
 ├── chatbot/    # FastAPI unit, API, safety, and contract tests
 ├── database/   # Migration, data-integrity, and query tests
+├── deployment/ # integration/ checks and separate fixtures/
 └── frontend/   # React component, interaction, and end-to-end tests
 ~~~
 
@@ -29,13 +30,14 @@ tests/
 - Run `npm run test:integration` for the Nest application, `GET /health` response contract, and the production `ValidationPipe` success/failure behavior. Supertest temporarily binds an OS-assigned loopback listener for each request and releases it when that request settles; the `after` hook calls `app.close()` for the Nest application and remaining handles. The scripts set `DATABASE_ENABLED=false`, so the suite never uses port `3000` or requires MongoDB.
 - Run `npm test` to execute both categories, or `npm run test:ci` to build then execute both categories. These commands use Node's test runner with `ts-node/register` and return non-zero on failure.
 - Backend CI runs Build, then independent Test and Database jobs. Test retains isolated Node/artifact checks with `DATABASE_ENABLED=false`. Database uses a fresh MongoDB service, [Python graph/target/seed checks](database/README.md), and real Nest HTTP readiness with the database enabled. Each job installs its own dependencies; no cloud secret or shared build artifact is needed. Build failure skips both dependent jobs.
+- `backend/integration/backend-readiness.test.ts` tests real Nest/MongoDB HTTP readiness through the separate backend `npm run test:database` command. It is not included in the ordinary database-disabled `npm test` list, so reorganizing the source does not add a MongoDB dependency to that runner.
 
 ## Implemented deployment checks
 
-- `tests/deployment/ci-workflow.test.mjs` owns shared CI orchestration checks: the single PR entrypoint, reusable workflows, cancellation/permissions, Build/Test/Database gates, retained coverage, disposable MongoDB without cloud credentials, absence of Pages deployment and LF/CRLF parsing. Its seven checks run through backend `npm run test:deployment`; frontend `npm test` retains its own logic/configuration checks.
+- `tests/deployment/integration/ci-workflow.test.mjs` owns shared CI orchestration checks: the single PR entrypoint, reusable workflows, cancellation/permissions, Build/Test/Database gates, retained coverage, disposable MongoDB without cloud credentials, absence of Pages deployment and LF/CRLF parsing. Its seven checks run through backend `npm run test:deployment`; frontend `npm test` retains its own logic/configuration checks.
 - Từ `backend/`, chạy `npm run test:deployment` để build rồi kiểm tra `vercel.json`, Node.js 26 pins, `runs.yml` PR trigger và hai reusable calls, Backend/Frontend `workflow_call` cùng lockfile commands, và việc gỡ GitHub Pages deployment actions/permissions. `vercel-packaging.test.mjs` còn gọi builder Vercel `28.0.0` trên fixture cô lập, kiểm tra cả 9 production dependencies resolve từ handler trong artifact. Khi bỏ fix packaging, test phải FAIL với `MODULE_NOT_FOUND: @nestjs/common`.
 - Trên Linux, `fixtures/exported-handler.mjs` import artifact với `--no-require-module` và `VERCEL=1`, cấm ứng dụng tự gọi `listen` trong lúc import và yêu cầu default export là HTTP handler. Fixture tạo HTTP server tại port loopback do OS cấp để gọi handler đó: `/api/health` phải trả `200`, `/api/health/ready` trả `503` khi `DATABASE_ENABLED=false`. Entrypoint phải hoạt động với ESM imports, không dựa vào `require(ESM)` hoặc phát hiện listener qua side effect. Windows chạy kiểm tra layout và skip riêng smoke-test do CJS shim của builder upstream sai separator; chạy WSL hoặc Backend CI để xác minh phần Linux. Test dừng child process và dọn fixture tạm sau khi hoàn tất.
-- Source nằm dưới `tests/deployment/`; fixture chỉ sao chép source/compiled output và production packages từ lockfile, không sao chép `.env`, credentials hoặc member data. Test không cần Vercel account hay live deployment và không xác nhận Preview đã thành công; QA/CI vẫn phải kiểm tra Preview URL cùng full head SHA.
+- Ba file `.test.mjs` nằm dưới `tests/deployment/integration/`; fixture dùng chung nằm riêng trong `tests/deployment/fixtures/`. Fixture chỉ sao chép source/compiled output và production packages từ lockfile, không sao chép `.env`, credentials hoặc member data. Test không cần Vercel account hay live deployment và không xác nhận Preview đã thành công; QA/CI vẫn phải kiểm tra Preview URL cùng full head SHA.
 
 ## Remaining plan
 

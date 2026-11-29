@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 const backend = join(root, 'backend');
 const require = createRequire(join(backend, 'package.json'));
 const { build } = await import(pathToFileURL(require.resolve('@vercel/backends')));
@@ -84,7 +84,7 @@ test('Vercel artifact resolves production dependencies from its handler', { time
     skip: process.platform === 'win32' && 'Upstream Vercel CJS shims require Linux; run in WSL or Backend CI',
     timeout: 15_000,
   }, async () => {
-    const child = fork(fileURLToPath(new URL('./fixtures/exported-handler.mjs', import.meta.url)), [handler], {
+    const child = fork(fileURLToPath(new URL('../fixtures/exported-handler.mjs', import.meta.url)), [handler], {
       cwd: artifact,
       // Reproduce ERR_REQUIRE_ESM instead of silently relying on local Node's
       // default support for synchronous ESM loading from CommonJS.
