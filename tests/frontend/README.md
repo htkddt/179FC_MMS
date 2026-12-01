@@ -11,7 +11,7 @@ Run `npm test` (Node's built-in test runner).
 - `help.test.mjs`: normalized guide/article filtering and the isolated shared article-data contract with synthetic mock content.
 - `vite-config.test.mjs`: LocalHost/Production environment labeling and the absence of a Pages-only `VITE_BASE_PATH` or explicit Vite base override, so Vite uses its root-path default for Vercel.
 
-Shared frontend/backend CI orchestration checks live in `../deployment/ci-workflow.test.mjs` and run once through `npm run test:deployment` from `backend/`. They are not part of the frontend `npm test` command.
+Shared frontend/backend CI orchestration checks live in `../deployment/integration/ci-workflow.test.mjs` and run once through `npm run test:deployment` from `backend/`. They are not part of the frontend `npm test` command.
 
 ## Help, Organization and Settings browser checks
 

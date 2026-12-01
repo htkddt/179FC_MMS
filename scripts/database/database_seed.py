@@ -1,4 +1,4 @@
-"""Local-only domain schema and synthetic seed shared by both database commands."""
+"""Guarded local seed and Atlas schema initialization for the domain graph."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONNECT_TIMEOUT_MS = 5_000
@@ -51,8 +51,38 @@ def validate_local_target(uri: str, database_name: str) -> None:
         raise SeedError("Use one mongodb:// loopback host, without URI options or fragments.")
 
 
-def load_local_environment() -> None:
-    environment_file = PROJECT_ROOT / "backend" / ".env"
+def validate_deploy_target(uri: str, database_name: str, expected_host: str,
+                           expected_database: str) -> None:
+    """Require independent target confirmation and verified TLS for Atlas writes."""
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", database_name)
+            or database_name.endswith("_local") or database_name != expected_database):
+        raise SeedError("Deploy DATABASE_NAME must match DATABASE_DEPLOY_NAME and not end in _local.")
+    try:
+        parsed = urlsplit(uri)
+        insecure = any(
+            (key.lower() in {"tlsinsecure", "tlsallowinvalidcertificates", "tlsallowinvalidhostnames", "directconnection"}
+             and value.lower() == "true")
+            or (key.lower() in {"tls", "ssl"} and value.lower() == "false")
+            for key, value in parse_qsl(parsed.query)
+        )
+        valid = (
+            parsed.scheme == "mongodb+srv" and bool(expected_host)
+            and parsed.hostname == expected_host.lower()
+            and bool(re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+mongodb\.net", expected_host.lower()))
+            and bool(parsed.username) and bool(parsed.password)
+            and not re.search(r"[<>\s]", uri)
+            and parsed.port is None and "," not in parsed.netloc
+            and parsed.path in {"", "/", f"/{database_name}"}
+            and not parsed.fragment and not insecure
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise SeedError("Deploy requires a credentialed Atlas SRV URI matching DATABASE_DEPLOY_HOST with verified TLS.")
+
+
+def load_local_environment(environment_file: Path | None = None) -> None:
+    environment_file = environment_file or PROJECT_ROOT / "backend" / ".env"
     if not environment_file.exists():
         return
     for line in environment_file.read_text(encoding="utf-8-sig").splitlines():
@@ -212,9 +242,21 @@ def apply_dataset(database, dataset: dict[str, list[dict]]) -> dict[str, int]:
     return {name: len(documents) for name, documents in dataset.items()}
 
 
-def seed_database(uri: str, database_name: str, dataset: dict | None = None) -> dict[str, int]:
-    validate_local_target(uri, database_name)
-    dataset = build_dataset() if dataset is None else dataset
+def seed_database(uri: str, database_name: str, dataset: dict | None = None, *,
+                  target: str = "local", expected_host: str = "", expected_database: str = "",
+                  initialize_only: bool = False) -> dict[str, int]:
+    if target == "local":
+        validate_local_target(uri, database_name)
+    elif target == "deploy":
+        validate_deploy_target(uri, database_name, expected_host, expected_database)
+        if not initialize_only and not database_name.endswith("_preview"):
+            raise SeedError("Synthetic deploy seed is allowed only on an explicitly confirmed _preview database.")
+    else:
+        raise SeedError("Seed target must be local or deploy.")
+    if initialize_only:
+        dataset = {name: [] for name in ("teams", "members", "accounts")}
+    else:
+        dataset = build_dataset() if dataset is None else dataset
     validate_dataset(dataset)
     try:
         from pymongo import MongoClient
@@ -222,12 +264,16 @@ def seed_database(uri: str, database_name: str, dataset: dict | None = None) -> 
     except ImportError as error:
         raise SeedError("Install dependencies: python -m pip install pymongo quickjs.") from error
     try:
-        with MongoClient(uri, directConnection=True, connectTimeoutMS=CONNECT_TIMEOUT_MS,
+        connection_options = {"directConnection": True} if target == "local" else {}
+        with MongoClient(uri, **connection_options, connectTimeoutMS=CONNECT_TIMEOUT_MS,
                          serverSelectionTimeoutMS=CONNECT_TIMEOUT_MS,
                          socketTimeoutMS=CONNECT_TIMEOUT_MS) as client:
             database = client[database_name]
             database.command("ping")
+            if initialize_only and any(database[name].count_documents({}, limit=1)
+                                       for name in database.list_collection_names()):
+                raise SeedError("Empty initialization refuses a nonempty database; no schema or data changed.")
             return apply_dataset(database, dataset)
     except PyMongoError as error:
-        raise SeedError("Local seed failed. Check MongoDB, schema/index conflicts and permissions; "
+        raise SeedError("Database seed failed. Check connectivity, schema/index conflicts and permissions; "
                         "no URI or document data is logged. Resolve the conflict and rerun.") from error

@@ -73,12 +73,29 @@ The current fixture produces 8 teams, 30 members and 30 accounts. Synthetic `tua
 
 Accounts/teams use `_localSeed.source=179fc-local-domain-v1`; members retain `_mockImport.source=frontend/src/mocks/members.js:members`. Both commands delegate domain writes to this same seed, so an existing imported member is enriched with `teamId` in place, preserving its MongoDB `_id`. The importer also seeds teams/accounts; its remaining nine collection mappings are unchanged. Neither command prunes domain collections: stale records may still be referenced. A changed fixture upserts owned records by stable ID without deleting old records. An ID or account/member link owned by another source causes a failure before schema/data writes. Run one writer at a time: local standalone MongoDB provides no multi-collection transaction here. A database/index failure can leave partial schema or owned upserts; resolve the reported conflict and rerun. No automatic rollback or destructive cleanup is performed.
 
-Run the separate offline and live suites documented in [`tests/database/README.md`](../../tests/database/README.md). Neither suite is wired into CI; backend tests keep `DATABASE_ENABLED=false`, and no MongoDB process or cloud database is started by CI.
+Run the offline and live suites documented in [`tests/database/README.md`](../../tests/database/README.md). Database CI runs both against disposable MongoDB plus a backend readiness smoke test. Ordinary Node unit/artifact tests remain database-disabled; CI never uses cloud credentials.
+
+## Atlas deploy mode
+
+The same `seed-local.py` entrypoint supports `--target local` (default) and `--target deploy`. Nothing seeds automatically during startup/deployment. `npm run database:seed-local` keeps local synthetic behavior; `npm run database:seed-deploy` selects the cloud path.
+
+Deploy defaults to **schema/indexes only, zero documents**: `teams`, `members`, `accounts` use 179FC-14's validators/indexes. Empty initialization is idempotent and materializes the database without fake members. Any document in any existing collection stops initialization before schema changes. It never drops collections/databases/documents. Run one initializer/writer at a time; rerun interrupted DDL only after resolving the reported failure.
+
+Deploy requires `DATABASE_ENABLED=true`, a credentialed Atlas `mongodb+srv://` URI, `DATABASE_NAME` and independent exact confirmations `DATABASE_DEPLOY_HOST` / `DATABASE_DEPLOY_NAME`. Mismatched host/name/path, `_local` names and insecure TLS settings are refused before constructing a client. Atlas topology discovery stays enabled; the local guard retains `directConnection=True`.
+
+Use an explicit private `--env-file backend/.env.preview` or `backend/.env.production` made from its example, or inject variables. Existing process values take precedence. Deploy never silently reads the local `backend/.env`. Deploy `--dry-run` validates target and planned counts without network access; local `--dry-run` preserves fully offline validation without reading `.env`.
+
+```powershell
+python scripts/database/seed-local.py --target deploy --env-file backend/.env.preview --dry-run
+python scripts/database/seed-local.py --target deploy --env-file backend/.env.preview
+```
+
+Use a separate approved one-time administrative credential for DDL; runtime users need only database-scoped `readWrite`. Keep initializer credentials out of Vercel runtime. Synthetic preview seed requires `--include-synthetic`, a `_preview` name and matching independent confirmations; production synthetic seed is refused. Ownership preflight/idempotent upserts remain unchanged. The ten-export mock importer stays local-only because its non-domain pruning is unsuitable for cloud deployment.
 
 ## Safety and recovery
 
-- Both commands refuse a URI other than `mongodb://` on a single `localhost`, `127.0.0.1`, or `::1` host. Multiple hosts, URI options, fragments, invalid ports and a URI path naming another database are rejected before connection. The driver is forced to `directConnection=True` to prevent replica topology discovery from contacting other hosts.
-- The target database name must contain only letters/digits/underscore/hyphen, be at most 63 characters and end in `_local`. This rejects the normal production-like name space before any write begins.
+- Local seed and mock importer refuse a URI other than `mongodb://` on a single loopback host, without options/fragments or a different database path. They force `directConnection=True` to prevent topology discovery from contacting other hosts.
+- Local names must be at most 63 letters/digits/underscore/hyphen and end in `_local`. The separate deploy guard above applies only with explicit `--target deploy`.
 - It imports the repository's synthetic frontend mock data only. It must never be pointed at real member data.
 - Stop MongoDB with the service manager or console process selected during manual installation; this repository does not manage its lifecycle.
 - To discard trial data, first confirm the local `DATABASE_NAME`, then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This is destructive; start MongoDB manually again before rerunning the importer.

@@ -1,0 +1,2 @@
+pymongo==4.16.0
+quickjs==1.19.4

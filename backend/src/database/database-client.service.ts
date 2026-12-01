@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Db, MongoClient } from 'mongodb';
 import { DatabaseConfigService } from './database-config.module';
+import { DatabaseStartupError } from './database-startup.error';
 
 export type DatabaseReadiness = 'disabled' | 'not_ready' | 'ready';
 
@@ -36,11 +37,9 @@ export class DatabaseClientService implements OnModuleInit, OnModuleDestroy {
       this.client = client;
       this.database = database;
       this.logger.log('MongoDB connection is ready.');
-    } catch {
+    } catch (error: unknown) {
       await client.close().catch(() => undefined);
-      throw new Error(
-        'MongoDB connection failed during startup. Check the local MongoDB service and database configuration.',
-      );
+      throw new DatabaseStartupError(error);
     }
   }
 

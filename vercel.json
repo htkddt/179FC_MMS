@@ -5,19 +5,7 @@
       "root": "backend",
       "framework": "nestjs",
       "entrypoint": "vercel.mjs",
-      "outputDirectory": ".",
-      "routes": [
-        {
-          "src": "/api/(.*)",
-          "transforms": [
-            {
-              "type": "request.path",
-              "op": "set",
-              "args": "/$1"
-            }
-          ]
-        }
-      ]
+      "outputDirectory": "."
     },
     "frontend": {
       "root": "frontend",

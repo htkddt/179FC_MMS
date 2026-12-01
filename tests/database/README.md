@@ -3,7 +3,7 @@
 Python `unittest` covers the synthetic account/member/team graph separately from the backend Node suites. Run commands from the repository root with Python 3.10+:
 
 ```powershell
-python -m pip install pymongo quickjs
+python -m pip install -r tests/database/requirements.txt
 python -m unittest discover -s tests/database -p test_seed_unit.py -v
 ```
 
@@ -29,6 +29,10 @@ Cross-collection references are checked by the seed before writing. MongoDB JSON
 
 ## CI and artifacts
 
-Database tests are manual local QA commands. They are not included in `backend`'s `npm test`, deployment tests or GitHub workflows. Backend tests retain `DATABASE_ENABLED=false`; CI does not install/start MongoDB or run `tests/database/`. Frontend mocks remain active. No cloud database is configured.
+Backend CI now has a **Database** job after Build. A fresh `mongo:8.0` service has a ping health check and is destroyed with the runner. Python 3.12 installs `tests/database/requirements.txt` and runs `python -m unittest discover -s tests/database -p 'test_*.py' -v` with `RUN_DATABASE_TESTS=true`. Offline deploy guards mock cloud clients; live checks use UUID loopback databases.
+
+The job also uses Node 26 and `npm run test:database` in `backend/`, with database enabled, an explicit loopback URI and `179fc_mms_ci_local`. Its source is [backend integration readiness](../backend/integration/backend-readiness.test.ts), separate from the Python suites here. The smoke test awaits the actual `src/main.ts` startup Promise, requires HTTP `200` / `database: ready` on an OS-assigned port, and closes app/driver handles. Connectivity does not need seeded records. Existing schema/ownership regression checks stay enabled. Any nonzero command/service failure fails CI; there is no cloud-secret or `continue-on-error` dependency. Tester can inspect the exact-SHA CI logs/check result; skipped/absent/failed checks are not PASS.
+
+For local reproduction, start disposable MongoDB, export `DATABASE_URI`, `DATABASE_NAME=179fc_mms_ci_local`, `DATABASE_ENABLED=true`, `DATABASE_CONNECT_TIMEOUT_MS=10000`, then run the Python command above and backend `npm run test:database`. Ordinary backend `npm test` and artifact checks keep their database-disabled isolation. CI verifies wiring independently of live Atlas/Vercel readiness.
 
 Results go to stdout/stderr. No fixture containing real member information, URI, `.env`, runtime dump or database artifact should be committed. Temporary UUID databases are the only disposable resources created by this suite.
