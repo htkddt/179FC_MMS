@@ -2,6 +2,11 @@ name: Backend CI
 
 on:
   workflow_call:
+    secrets:
+      ATLAS_CI_URI:
+        required: false # Missing configuration must fail Database, not prevent Build/Test.
+      ATLAS_CI_HOST:
+        required: false
 
 permissions:
   contents: read
@@ -61,23 +66,6 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      mongodb:
-        image: mongo:8.0
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      RUN_DATABASE_TESTS: 'true'
-      DATABASE_TEST_URI: mongodb://127.0.0.1:27017
-      DATABASE_ENABLED: 'true'
-      DATABASE_URI: mongodb://127.0.0.1:27017
-      DATABASE_NAME: 179fc_mms_ci_local
-      DATABASE_CONNECT_TIMEOUT_MS: '10000'
     steps:
       - name: Check out pull request revision
         uses: actions/checkout@v6
@@ -89,23 +77,16 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: tests/database/requirements.txt
-
-      - name: Install database test dependencies
-        run: python -m pip install -r tests/database/requirements.txt
-
-      - name: Run database seed and initializer checks
-        run: python -m unittest discover -s tests/database -p 'test_*.py' -v
-
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
 
-      - name: Verify backend readiness against real MongoDB
+      - name: Verify read-only Atlas connectivity and backend readiness
         working-directory: backend
-        run: npm run test:database
+        env:
+          DATABASE_URI: ${{ secrets.ATLAS_CI_URI }}
+          ATLAS_CI_HOST: ${{ secrets.ATLAS_CI_HOST }}
+          DATABASE_ENABLED: 'true'
+          DATABASE_NAME: 179fc_mms_preview
+          DATABASE_CONNECT_TIMEOUT_MS: '10000'
+        run: npm run test:atlas

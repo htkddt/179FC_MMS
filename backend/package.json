@@ -11,9 +11,10 @@
     "database:seed": "python ../scripts/database/seed-local.py",
     "database:seed-local": "python ../scripts/database/seed-local.py --target local",
     "database:seed-deploy": "python ../scripts/database/seed-local.py --target deploy",
-    "test:database": "cross-env DATABASE_ENABLED=true NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/backend-readiness.test.ts ../tests/backend/integration/auth-mongodb.test.ts",
+    "test:database": "cross-env DATABASE_ENABLED=true NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/backend-readiness.test.ts ../tests/backend/integration/auth-mongodb.test.ts ../tests/backend/integration/auth-manual-account.test.ts",
+    "test:atlas": "cross-env NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/atlas-readiness.test.ts",
     "test:unit": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/unit/*.test.ts",
-    "test:integration": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/http-bootstrap.test.ts ../tests/backend/integration/auth-http.test.ts ../tests/backend/integration/startup-failure.test.ts ../tests/backend/integration/vercel-bootstrap.test.ts",
+    "test:integration": "cross-env DATABASE_ENABLED=false NODE_PATH=./node_modules TS_NODE_PROJECT=../tests/backend/tsconfig.json TS_NODE_TRANSPILE_ONLY=true node --require ts-node/register --test ../tests/backend/integration/http-bootstrap.test.ts ../tests/backend/integration/auth-http.test.ts ../tests/backend/integration/startup-failure.test.ts ../tests/backend/integration/vercel-bootstrap.test.ts ../tests/backend/integration/atlas-smoke-regression.test.ts",
     "test": "npm run test:unit && npm run test:integration",
     "test:ci": "npm run build && npm run test",
     "test:deployment": "npm run build && node --test ../tests/deployment/integration/*.test.mjs"

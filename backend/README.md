@@ -49,7 +49,7 @@ npm run start:dev
 - `backend/.env` is intentionally ignored. Do not add secrets to `.env.example`; its local URI is `mongodb://127.0.0.1:27017` and its local-only database name is `179fc_mms_local`.
 - After Kiet Huynh has started MongoDB manually and reviewed the target database name, install the Python importer dependencies with `python -m pip install pymongo quickjs`, then run `npm run database:import-mocks` to import all current synthetic exports under `frontend/src/mocks/`. It is idempotent for imported records and refuses non-loopback URIs or a database name not ending in `_local`. See [`../scripts/database/README.md`](../scripts/database/README.md) for collection mapping and manual cleanup behavior.
 - The frontend is not connected to backend APIs by this ticket. It continues to read browser/module mocks even after those same synthetic datasets are imported into local MongoDB.
-- `npm run database:seed` (or `database:seed-local`) seeds 8 teams, 30 members and 30 accounts with stable IDs in a guarded loopback `_local` database. `accounts.role` remains separate from member job titles. `database:seed-deploy` instead initializes empty domain schema/indexes on an explicitly confirmed Atlas target. See [schema/ownership mapping](../scripts/database/README.md#accountmemberteam-schema-and-seed). The dedicated Database CI job now runs the Python suites and a real backend readiness check; ordinary backend unit/artifact tests retain `DATABASE_ENABLED=false`.
+- `npm run database:seed` (or `database:seed-local`) seeds 8 teams, 30 members and 30 accounts with stable IDs in a guarded loopback `_local` database. `accounts.role` remains separate from member job titles. `database:seed-deploy` instead initializes empty domain schema/indexes on an explicitly confirmed Atlas target. See [schema/ownership mapping](../scripts/database/README.md#accountmemberteam-schema-and-seed). Database CI checks read-only Atlas connectivity/readiness; Tester runs Python schema/seed/data correctness suites locally. Ordinary backend unit/artifact tests retain `DATABASE_ENABLED=false`.
 - The backend requires Node.js 26.x. This major exceeds the MongoDB driver's minimum baseline and is pinned in `package.json` and the pull-request workflow so local, CI, and Vercel builds use the same major while Vercel applies minor and security patch updates.
 - The Nest CLI currently requires TypeScript 6, which is pinned in `package.json`.
 - Use the committed `package-lock.json` for repeatable installs.
@@ -78,7 +78,7 @@ python scripts/database/seed-local.py --target deploy --env-file backend/.env.pr
 
 Deploy defaults to empty `teams`, `members`, and `accounts` with 179FC-14's validators/indexes. It refuses any nonempty target database before schema changes. Synthetic cloud seed requires `--include-synthetic` and a confirmed `_preview` database; production synthetic seed is refused. The frontend mock importer remains local-only. See [deploy guards and recovery](../scripts/database/README.md#atlas-deploy-mode).
 
-Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI uses ephemeral MongoDB; live Atlas readiness remains separate.
+Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI runs read-only Atlas smoke; local schema/seed/JWT correctness and Vercel deployment readiness remain separate checks.
 
 `src/main.ts` exports a single startup Promise. Local startup initializes the database and calls `listen` automatically. With Vercel's `VERCEL=1`, it instead calls `app.init()` without opening a listener. The ESM Vercel entrypoint awaits that Promise and default-exports the native Express request handler for the platform's HTTP runtime. Relying only on the asynchronous listening side effect can leave server detection waiting even after Nest reports a successful database connection and startup. The Database smoke test exercises the local bootstrap; the Linux artifact test imports the actual bundled handler with application listening forbidden and serves real HTTP requests through the exported function.
 
@@ -97,6 +97,7 @@ npm test
 npm run test:ci
 npm run test:deployment
 npm run test:database
+npm run test:atlas
 ~~~
 
 - `test:unit` runs isolated service checks without an HTTP server or external service.
@@ -105,7 +106,9 @@ npm run test:database
 - `test:ci` runs `npm run build` followed by the complete test suite as a local combined command. Backend CI instead has separate Build and Test jobs: Build runs `npm ci` and `npm run build`; Test uses `needs: build`, installs dependencies independently, then runs `npm test` and `npm run test:deployment`. The latter rebuilds `dist/` on the Test runner for packaging checks; build output is not shared between runners. Build failure skips Test without a condition override.
 - `test:deployment` build backend rồi kiểm tra `vercel.json`, Backend/Frontend CI, việc gỡ GitHub Pages deployment actions/permissions và artifact Vercel thực tế. Glob `../tests/deployment/integration/*.test.mjs` chạy cả suite orchestration chung `ci-workflow.test.mjs`; suite này không chạy trong frontend `npm test`. Source nằm trong `../tests/deployment/integration/`, fixture dùng chung nằm riêng trong `../tests/deployment/fixtures/`; builder `@vercel/backends@28.0.0` chỉ là devDependency phục vụ regression test.
 
-`test:database` separately runs `../tests/backend/integration/backend-readiness.test.ts`: it starts the real Nest module against an explicit loopback URI and disposable `179fc_*_local` database, checks HTTP readiness and closes app/driver handles. This backend integration test is excluded from the ordinary database-disabled `test:integration` list. The Database CI job provides MongoDB 8.0 and the opted-in Python suites after Build, with no Atlas/Vercel credential. Service, connection, test and readiness failures fail the job.
+`test:database` remains a QA-local runner for `../tests/backend/integration/backend-readiness.test.ts`, `auth-mongodb.test.ts` and `auth-manual-account.test.ts`: it starts the real Nest module against a credential-free loopback URI, checks HTTP readiness plus JWT sign-in/current-account using disposable synthetic fixtures, verifies the manual provisioner's account through HTTP, and closes app/driver handles. It is excluded from ordinary `test:integration` and CI. Tester runs the Python schema/seed/data suites in `../tests/database/` with local MongoDB and records those results separately.
+
+`test:atlas` is the separate Database CI smoke runner. It validates the independently confirmed Atlas SRV host and fixed non-production database `179fc_mms_preview` before constructing a client, starts the actual backend on an OS-assigned port, requires HTTP 200 and the exact readiness payload, and closes app/driver handles. Its only database command is `ping`; it performs no seed, migration, collection/index changes or member queries. All child runtime output is captured in memory; error/fatal, startup/readiness failures, absent success evidence, cleanup failure or the 30-second child timeout fail the command. Only sanitized categories and a verified success summary reach CI. See [Atlas CI setup and Tester evidence](../tests/backend/README.md#atlas-ci-smoke). Offline target/log guards and mocked-driver HTTP regressions run in `npm test`; they do not prove live Atlas access.
 
 Tests use Node's built-in test runner with `ts-node/register` and the test-only compiler configuration. `test:ci` builds and runs the isolated Node suites; Database checks run separately. The integration script uses `cross-env` to expose `backend/node_modules` to the centralized tests on Windows and CI. Supertest uses an OS-assigned loopback listener. Production bootstrap and integration tests share `src/app.config.ts`.
 
@@ -123,7 +126,7 @@ Preview lỗi đầu vào: `dpl_CgH2dkwH2KdqoasByxe9qgkJRg62`, SHA `3ed7e26dc8c1
 
 Retest tại SHA `84ef59f3ff799dd0496d643a9a0574c43d0b4a86`, deployment `dpl_D5CgF5KuKZktwXVH7Mtx7mZi6PDR`: cả 6 checks SUCCESS nhưng `/api/health` trả `500 FUNCTION_INVOCATION_FAILED`; runtime ngày `2026-11-28T02:52:58Z` báo `ERR_REQUIRE_ESM` từ `backend/src/app.config.cjs` nạp `@nestjs/common/index.js`. `/` và `/help` trả `200`. Entrypoint ESM xử lý finding này; bỏ entrypoint có thể tái mở lỗi loader, nên rollback vẫn cần deployment đã xác minh và candidate mới phải qua QA/CI trên cùng PR #14.
 
-`.github/workflows/runs.yml` triggers CI for active pull requests to `main` and calls `.github/workflows/backend-ci.yml` and `.github/workflows/frontend-ci.yml` through job-level `uses`. Both children accept only `workflow_call`; PR concurrency belongs to `runs.yml`, and all workflows grant only `contents: read`. Backend CI exposes **Build** → **Test** checks, each installing from `backend/package-lock.json`; Test retains all unit, integration and deployment/artifact checks. It has no production deployment, secret, or environment-variable setup. GitHub Pages deployment has been removed in Stage 2 while Frontend CI remains active. Vercel Services is Beta, and Kiet Huynh must confirm the final service names, public/internal paths, `/api` contract, bindings, production data/secrets readiness, and release strategy before operational use.
+`.github/workflows/runs.yml` triggers CI for active pull requests to `main` and calls `.github/workflows/backend-ci.yml` and `.github/workflows/frontend-ci.yml` through job-level `uses`. Both children accept only `workflow_call`; PR concurrency belongs to `runs.yml`, and all workflows grant only `contents: read`. Backend Build gates independent Test and Database jobs, each installing from `backend/package-lock.json`. Test retains unit, integration and deployment/artifact checks without Atlas secrets. Only the Database smoke step receives explicitly forwarded `ATLAS_CI_URI` and `ATLAS_CI_HOST`; missing configuration fails that job. There is no production deployment or secret/settings provisioning in this workflow. GitHub Pages deployment has been removed while Frontend CI remains active. Kiet Huynh owns CI read-only credential, independently confirmed preview target, runner network access, and operational release configuration.
 
 ## Stop and clean up local MongoDB
 
@@ -135,7 +138,7 @@ To destructively clear trial data, first verify that the local `DATABASE_NAME` i
 
 The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines the design boundary and acceptance cases. The [implemented contract below](#jwt-sign-in-and-current-account-179fc-15) documents the actual endpoints, DTO limits, hash format, JWT configuration and tests. Vercel paths gain `/api`; the frontend still uses its demo session.
 
-179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`), but no email/username credential lookup or password hash. Developer must add the credential contract and synthetic local fixtures without turning the current seed into default-password accounts, preserve the shared schema/ownership invariants, and document the final routes, DTO bounds, normalization, hash format, JWT configuration and test commands here. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. Database CI acceptance depends on the read-only Atlas smoke work in 179FC-22; the current ephemeral MongoDB job alone does not satisfy that gate.
+179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`). This implementation adds optional login aliases and password hashes without default-password seed accounts. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. WEB-22's read-only non-production Atlas smoke is now integrated; its Database CI result must be verified on this PR's new full head SHA.
 
 ## Planned Flow
 
@@ -201,7 +204,46 @@ $env:DATABASE_TEST_URI = 'mongodb://127.0.0.1:27017'
 npm run test:database
 ```
 
-The database runner requires Python plus `../tests/database/requirements.txt`. It combines actual bootstrap readiness with HTTP → MongoDB → password/JWT → response checks, including schema/index rejection, normalized aliases, exact public account projection, deleted accounts and outages. Run `tests/database/` as documented there for seed regression. These local checks do not satisfy the issue's read-only Atlas Database CI acceptance: That remains dependent on 179FC-22. Existing CI uses temporary MongoDB and must not be reported as Atlas PASS.
+The local database runner requires Python plus `../tests/database/requirements.txt`. It combines actual bootstrap readiness with HTTP → MongoDB → password/JWT → response checks, including schema/index rejection, normalized aliases, exact public account projection, deleted accounts and outages. Run `tests/database/` as documented there for seed regression. Database CI separately runs `npm run test:atlas` with read-only non-production Atlas configuration from WEB-22; it never seeds or runs local correctness tests. Ordinary unit/integration runners include both auth checks and the isolated Atlas regression suite. Local results do not establish Atlas CI PASS; Tester must verify the Database job and clean smoke logs on the new full PR head SHA.
+
+## Manual synthetic local account
+
+Use this walkthrough after Tester records QA and CI PASS on the current conflict-free PR head. The ordinary test fixture deletes its account/database on completion. The explicit manual provisioner instead leaves one isolated synthetic login available for your own local session.
+
+From the repository root, with MongoDB already running on loopback and Python requirements installed:
+
+```powershell
+python scripts/database/provision-jwt-local.py
+```
+
+Enter your own private password at the hidden prompts. The identifier is `jwt-manual@example.invalid` (or `jwt-manual`), role `member`; there is no supplied/default password. The command touches only `179fc_jwt_manual_local`, refuses unrelated records, and can be rerun to rotate the password. [Provisioning guards](../scripts/database/README.md#manual-synthetic-jwt-login) describe the full boundary.
+
+In a dedicated PowerShell terminal, from `backend/`, start this exact local target. The randomly generated signing key is captured into that process environment and must remain private:
+
+```powershell
+$env:DATABASE_ENABLED = 'true'
+$env:DATABASE_URI = 'mongodb://127.0.0.1:27017'
+$env:DATABASE_NAME = '179fc_jwt_manual_local'
+$env:JWT_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
+$env:PORT = '3000'
+npm run build
+npm run start:prod
+```
+
+In another private PowerShell terminal, re-enter the password you chose, capture the token in memory, and request the current account:
+
+```powershell
+$manualPassword = Read-Host 'Synthetic password' -AsSecureString
+$manualCredential = [System.Net.NetworkCredential]::new('', $manualPassword)
+$manualBody = @{ identifier = 'jwt-manual@example.invalid'; password = $manualCredential.Password } | ConvertTo-Json
+$manualToken = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3000/v1/auth/sign-in' -ContentType 'application/json' -Body $manualBody
+Invoke-RestMethod -Uri 'http://127.0.0.1:3000/v1/auth/me' -Headers @{ Authorization = "Bearer $($manualToken.accessToken)" }
+Remove-Variable manualPassword, manualCredential, manualBody, manualToken
+```
+
+Expected current-account fields are exactly `id: account-jwt-manual-member`, `role: member`, `memberId: jwt-manual-member`; neither password/hash nor token is printed by the walkthrough. Avoid shell transcripts or verbose request logging. Changing the backend signing key invalidates previously issued tokens. Stop the foreground server with Ctrl+C and close its terminal to discard the private environment. Cleanup of the dedicated manual database is deliberate, using the existing local database cleanup guidance; the provisioner never deletes data.
+
+This verifies backend API access. The frontend sign-in form still creates its separate demo session. This workflow does not write to Preview; a Preview login needs approved provisioning, exact deployment/head verification and a private credential channel.
 
 ## Test Location
 
