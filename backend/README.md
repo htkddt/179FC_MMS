@@ -131,6 +131,12 @@ Stop MongoDB using the service manager or console process selected during manual
 
 To destructively clear trial data, first verify that the local `DATABASE_NAME` is the intended target. Then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This removes all data in the selected database; start MongoDB manually again and optionally rerun `npm run database:import-mocks` when a fresh synthetic dataset is needed.
 
+## JWT sign-in handoff — 179FC-15 (proposed)
+
+The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines proposed `POST /v1/auth/sign-in` and `GET /v1/auth/me` boundaries, payload/error states, account projection, privacy requirements and implementation acceptance cases. Vercel paths gain the existing `/api` prefix. These endpoints are not implemented by the design handoff; the frontend still uses its demo session.
+
+179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`), but no email/username credential lookup or password hash. Developer must add the credential contract and synthetic local fixtures without turning the current seed into default-password accounts, preserve the shared schema/ownership invariants, and document the final routes, DTO bounds, normalization, hash format, JWT configuration and test commands here. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. Database CI acceptance depends on the read-only Atlas smoke work in 179FC-22; the current ephemeral MongoDB job alone does not satisfy that gate.
+
 ## Planned Flow
 
 1. Define the member domain model, authentication model, and permissions.
