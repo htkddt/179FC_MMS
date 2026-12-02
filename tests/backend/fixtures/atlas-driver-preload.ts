@@ -9,7 +9,7 @@ loader._load = function (id: string, ...args: any[]) {
   return { MongoClient: class {
     async connect() {
       if (process.env.ATLAS_FIXTURE_MODE === 'startup-failure') {
-        throw { code: 18, message: 'mongodb+srv://synthetic-secret@cluster.synthetic.mongodb.net' };
+        throw { code: 18, message: process.env.DATABASE_URI };
       }
     }
     db(name: string) {
@@ -17,8 +17,8 @@ loader._load = function (id: string, ...args: any[]) {
       return { command: async (command: unknown) => {
         assert.deepEqual(command, { ping: 1 }, 'Only ping may reach the driver');
         pings++;
-        if (process.env.ATLAS_FIXTURE_MODE === 'readiness-failure' && pings > 1) throw new Error('synthetic-secret');
-        if (process.env.ATLAS_FIXTURE_MODE === 'runtime-error') console.error('ERROR synthetic-secret');
+        if (process.env.ATLAS_FIXTURE_MODE === 'readiness-failure' && pings > 1) throw new Error(process.env.DATABASE_URI);
+        if (process.env.ATLAS_FIXTURE_MODE === 'runtime-error') console.error('ERROR', process.env.DATABASE_URI);
         return { ok: 1 };
       } };
     }
