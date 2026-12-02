@@ -59,6 +59,27 @@ class SeedMongoTests(unittest.TestCase):
             seed.seed_database(self.uri, self.name, initialize_only=True)
         self.assertEqual(before, self.snapshot())
 
+    def test_seed_keeps_accounts_without_credentials_and_preserves_explicit_credentials(self):
+        data = fixture()
+        seed.seed_database(self.uri, self.name, data)
+        account = self.db.accounts.find_one({"id": data["accounts"][0]["id"]})
+        self.assertNotIn("passwordHash", account)
+        self.assertNotIn("loginIdentifiers", account)
+        credentials = {"loginIdentifiers": ["synthetic@example.invalid", "synthetic-user"],
+                       "passwordHash": "scrypt$131072$8$1$" + "0" * 32 + "$" + "0" * 128}
+        self.db.accounts.update_one({"_id": account["_id"]}, {"$set": credentials})
+        seed.seed_database(self.uri, self.name, data)
+        account = self.db.accounts.find_one({"_id": account["_id"]})
+        for field, value in credentials.items():
+            self.assertEqual(value, account[field])
+        with self.assertRaises(DuplicateKeyError):
+            self.db.accounts.update_one({"id": data["accounts"][1]["id"]},
+                                        {"$set": {"loginIdentifiers": ["synthetic@example.invalid"]}})
+        for invalid in ([], ["MixedCase"], ["same", "same"], ["has spaces"], ["trailing-newline\n"]):
+            with self.subTest(invalid=invalid), self.assertRaises(WriteError):
+                self.db.accounts.update_one({"_id": account["_id"]},
+                                            {"$set": {"loginIdentifiers": invalid}})
+
     def test_empty_initializer_refuses_unrelated_existing_data_before_any_ddl(self):
         self.db.unrelated.insert_one({"sentinel": "synthetic"})
         before = self.snapshot()

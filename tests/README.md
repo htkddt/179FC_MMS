@@ -26,7 +26,8 @@ tests/
 
 ## Implemented backend checks
 
-- From `backend/`, run `npm run test:unit` for the isolated `AppService` health payload check.
+- From `backend/`, run `npm run test:unit` for health, database startup safety, JWT claim/configuration verification and scrypt password checks.
+- JWT HTTP checks run in `npm run test:integration`; real MongoDB sign-in/current-account and credential schema/index checks run in `npm run test:database` alongside bootstrap readiness. The database runner requires Python dependencies and uses a disposable UUID loopback database for auth fixtures. See [backend auth test scope](backend/README.md#mongodb-test-boundary).
 - Run `npm run test:integration` for the Nest application, `GET /health` response contract, and the production `ValidationPipe` success/failure behavior. Supertest temporarily binds an OS-assigned loopback listener for each request and releases it when that request settles; the `after` hook calls `app.close()` for the Nest application and remaining handles. The scripts set `DATABASE_ENABLED=false`, so the suite never uses port `3000` or requires MongoDB.
 - Run `npm test` to execute both categories, or `npm run test:ci` to build then execute both categories. These commands use Node's test runner with `ts-node/register` and return non-zero on failure.
 - Backend CI runs Build, then independent Test and Database jobs. Test retains isolated Node/artifact checks with `DATABASE_ENABLED=false`, including offline Atlas target/log guards and mocked-driver HTTP regressions. Database runs `npm run test:atlas` with explicitly forwarded Atlas CI secrets, connects/pings `179fc_mms_preview` and verifies real Nest HTTP readiness. It never seeds, migrates, validates business schema or reads member data. Each job installs dependencies independently. Build failure skips both dependent jobs; Atlas failure does not gate Test/artifact checks. [Setup and evidence rules](backend/README.md#atlas-ci-smoke).
