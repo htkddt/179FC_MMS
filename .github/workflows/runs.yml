@@ -17,6 +17,9 @@ jobs:
   backend:
     name: Backend CI
     uses: ./.github/workflows/backend-ci.yml
+    secrets:
+      ATLAS_CI_URI: ${{ secrets.ATLAS_CI_URI }}
+      ATLAS_CI_HOST: ${{ secrets.ATLAS_CI_HOST }}
 
   frontend:
     name: Frontend CI
