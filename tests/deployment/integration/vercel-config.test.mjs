@@ -81,7 +81,7 @@ test('runs backend and frontend CI from committed lockfiles without a GitHub Pag
   assert.match(caller, /\n    uses: \.\/\.github\/workflows\/backend-ci\.yml/);
   assert.match(caller, /\n    uses: \.\/\.github\/workflows\/frontend-ci\.yml/);
   for (const callee of [backendWorkflow, frontendWorkflow]) {
-    assert.match(callee, /on:\n  workflow_call:\n\n/);
+    assert.match(callee, /on:\n  workflow_call:\n/);
     assert.doesNotMatch(callee, /\n  pull_request:|\bconcurrency:/);
   }
   assert.match(backendWorkflow, /cache-dependency-path: backend\/package-lock\.json/);

@@ -33,7 +33,7 @@ test("keeps reusable frontend Build and Test gates without duplicate PR triggers
   ]);
 
   for (const callee of [frontend, backend]) {
-    assert.match(callee, /on:\n  workflow_call:\n\n/);
+    assert.match(callee, /on:\n  workflow_call:\n/);
     assert.doesNotMatch(callee, /\n  (pull_request|push|workflow_dispatch):/);
   }
   assert.match(frontend, /\n  build:\n    name: Build/);
@@ -81,17 +81,30 @@ test("gates backend tests on Build and prepares each runner independently", asyn
   assert.equal(scripts["test:deployment"], "npm run build && node --test ../tests/deployment/integration/*.test.mjs");
 });
 
-test("runs database checks against an isolated MongoDB service without cloud credentials", async () => {
+test("isolates explicit Atlas secrets to the read-only Database smoke step", async () => {
+  const caller = await readWorkflow("runs.yml");
   const backend = await readWorkflow("backend-ci.yml");
   const database = backend.slice(backend.indexOf('\n  database:'));
   assert.match(database, /name: Database\n    needs: build/);
-  assert.match(database, /image: mongo:8\.0/);
-  assert.match(database, /--health-cmd/);
-  assert.match(database, /RUN_DATABASE_TESTS: 'true'/);
-  assert.match(database, /DATABASE_URI: mongodb:\/\/127\.0\.0\.1:27017/);
-  assert.match(database, /run: python -m unittest discover -s tests\/database/);
-  assert.match(database, /run: npm run test:database/);
-  assert.doesNotMatch(database, /secrets\.|mongodb\+srv|continue-on-error/);
+  for (const secret of ['ATLAS_CI_URI', 'ATLAS_CI_HOST']) {
+    assert.ok(caller.slice(caller.indexOf('  backend:'), caller.indexOf('  frontend:'))
+      .includes(secret + ': ${{ secrets.' + secret + ' }}'));
+    assert.ok(backend.includes(`      ${secret}:\n        required: false`));
+  }
+  assert.match(database, /DATABASE_URI: \$\{\{ secrets\.ATLAS_CI_URI \}\}/);
+  assert.match(database, /ATLAS_CI_HOST: \$\{\{ secrets\.ATLAS_CI_HOST \}\}/);
+  assert.match(database, /DATABASE_NAME: 179fc_mms_preview/);
+  assert.match(database, /DATABASE_ENABLED: 'true'/);
+  assert.match(database, /DATABASE_CONNECT_TIMEOUT_MS: '10000'/);
+  assert.match(database, /run: npm run test:atlas/);
+  assert.doesNotMatch(database, /services:|mongo:8|python|RUN_DATABASE_TESTS|test:database|seed|migrat|continue-on-error|\n\s+if:/i);
+  assert.doesNotMatch(backend.slice(backend.indexOf('\n  build:'), backend.indexOf('\n  database:')), /secrets\.|needs: database|ATLAS_CI/);
+  assert.doesNotMatch(caller.slice(caller.indexOf('  frontend:')), /secrets:|ATLAS_CI/);
+  assert.doesNotMatch(caller, /pull_request_target|secrets:\s*inherit/);
+  const scripts = JSON.parse(await readFile(new URL('../../../backend/package.json', import.meta.url), 'utf8')).scripts;
+  assert.match(scripts['test:atlas'], /atlas-readiness\.test\.ts$/);
+  assert.doesNotMatch(scripts['test:atlas'], /DATABASE_ENABLED=false|ATLAS_FIXTURE|preload/);
+  assert.doesNotMatch(scripts['test:integration'], /atlas-readiness\.test\.ts/);
 });
 
 test("owns cancellation in the caller and grants only read permission to callees", async () => {
