@@ -25,7 +25,7 @@ This suite is skipped unless `RUN_DATABASE_TESTS=true`. A skipped suite is not d
 
 Live checks cover two CLI seed runs, repeatable `_id` values and counts, preservation of unrelated and stale records, enrichment of legacy imported members, ownership/ID/link collisions before writes, MongoDB shape/role validators and unique indexes, invalid graphs without database effects, and seed/importer interoperability in both orders.
 
-Cross-collection references are checked by the seed before writing. MongoDB JSON Schema alone does not enforce foreign keys; arbitrary direct writes must use their own relationship validation. No API/authentication behavior is covered.
+Credential regressions verify that legacy accounts remain without credentials, reseeding preserves explicitly provisioned hashes/aliases, and MongoDB rejects duplicate, mixed-case, empty or repeated aliases. Cross-collection references are checked by the seed before writing. MongoDB JSON Schema alone does not enforce foreign keys; arbitrary direct writes must use their own relationship validation. HTTP/JWT behavior is covered separately by `tests/backend/integration/auth-mongodb.test.ts` through backend `npm run test:database`.
 
 ## CI and artifacts
 

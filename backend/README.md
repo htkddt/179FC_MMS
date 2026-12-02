@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold exposes a health endpoint and provides the module structure for future member-management APIs.
+This directory contains the NestJS HTTP API for 179FC_MMS, including health/readiness, JWT sign-in and current-account endpoints.
 
 ## Stack
 
@@ -13,7 +13,7 @@ This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold 
 
 ## MongoDB foundation
 
-The backend has a local MongoDB connection foundation using the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs local account/member/team collection validators and indexes and seeds a synthetic graph; no business API or repository/authentication contract is implemented yet.
+The backend uses the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs account/member/team validators and indexes and seeds a synthetic graph. `src/auth/` reads account credentials and issues/verifies access JWTs.
 
 `DatabaseConfigModule` loads `backend/.env`, validates the database contract before providers are created, and reports only variable names in validation errors. `DatabaseClientService` connects with an explicit timeout, pings the configured database during startup, and closes its client when Nest shuts down. Startup fails with a fixed diagnostic category (TLS, DNS, authentication, authorization, network, selection timeout, or unknown); raw driver errors, topology, URI and credentials are never forwarded to application logs.
 
@@ -131,9 +131,9 @@ Stop MongoDB using the service manager or console process selected during manual
 
 To destructively clear trial data, first verify that the local `DATABASE_NAME` is the intended target. Then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This removes all data in the selected database; start MongoDB manually again and optionally rerun `npm run database:import-mocks` when a fresh synthetic dataset is needed.
 
-## JWT sign-in handoff — 179FC-15 (proposed)
+## JWT sign-in design reference — 179FC-15
 
-The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines proposed `POST /v1/auth/sign-in` and `GET /v1/auth/me` boundaries, payload/error states, account projection, privacy requirements and implementation acceptance cases. Vercel paths gain the existing `/api` prefix. These endpoints are not implemented by the design handoff; the frontend still uses its demo session.
+The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines the design boundary and acceptance cases. The [implemented contract below](#jwt-sign-in-and-current-account-179fc-15) documents the actual endpoints, DTO limits, hash format, JWT configuration and tests. Vercel paths gain `/api`; the frontend still uses its demo session.
 
 179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`), but no email/username credential lookup or password hash. Developer must add the credential contract and synthetic local fixtures without turning the current seed into default-password accounts, preserve the shared schema/ownership invariants, and document the final routes, DTO bounds, normalization, hash format, JWT configuration and test commands here. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. Database CI acceptance depends on the read-only Atlas smoke work in 179FC-22; the current ephemeral MongoDB job alone does not satisfy that gate.
 
@@ -146,7 +146,7 @@ The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-
 
 ## Organization and Employees integration handoff
 
-The frontend now supports cross-team member transfers from the Organization canvas and the member ellipsis menu. Both use the async `transferMemberTeam({ memberId, targetTeam })` adapter in `frontend/src/features/employees/api/membersApi.js`. It currently writes a partial team update to the shared browser profile store; this backend still exposes only its health/scaffold endpoint.
+The frontend now supports cross-team member transfers from the Organization canvas and the member ellipsis menu. Both use the async `transferMemberTeam({ memberId, targetTeam })` adapter in `frontend/src/features/employees/api/membersApi.js`. It currently writes a partial team update to the shared browser profile store; the backend exposes health/authentication endpoints but no membership transfer API.
 
 The full [proposed contracts and client synchronization sequence](../frontend/README.md#organization-backend-integration-contract-proposed-not-implemented) define future team/member reads, `PATCH /v1/members/:memberId/team`, and personal chart preferences. These are proposed endpoints, not implemented routes.
 
@@ -157,6 +157,51 @@ Implementation requirements:
 3. Have Organization, Employees and Employee profile consume the same canonical member store. Invalidate/update list/detail/team/group caches after success and broadcast/refetch changes for other active clients. Reject stale profile saves rather than silently overwriting a newer transfer.
 4. Keep personal chart positions, scale/collapse/hidden preferences and Reset layout separate from membership. Hiding/collapsing/resetting the diagram must never delete a team, remove members or revert a transfer.
 5. Support idempotent retries, invalid/deleted destination handling, failed-write rollback and conflict refetch. Add transaction, authorization, concurrency, preserved-field, empty-team and response-consistency tests under `tests/backend/`.
+
+## JWT sign-in and current account (179FC-15)
+
+Local endpoints gain `/api` on Vercel:
+
+| Endpoint | Input | Success |
+| --- | --- | --- |
+| `POST /v1/auth/sign-in` | JSON `{ "identifier": "email-or-username", "password": "..." }` | `200` with exactly `accessToken`, `tokenType: "Bearer"`, `expiresIn` (seconds) |
+| `GET /v1/auth/me` | `Authorization: Bearer <access-token>` | `200` with exactly `id`, `role`, `memberId` from a fresh account lookup |
+
+Identifiers are trimmed and lowercased, then must match `^[a-z0-9][a-z0-9._+@-]{0,253}$` (1–254 ASCII characters). Email and username are aliases in one account `loginIdentifiers` array (1–2 distinct canonical strings). A unique partial multikey index across that shared namespace prevents email/username collisions across accounts. Authentication also refuses ambiguous matches if legacy data predates the index. Account IDs and member links use stable domain IDs, not MongoDB `_id`. Passwords are 1–1024 UTF-16 code units; case, Unicode and leading/trailing whitespace are preserved. Reject missing/null/non-string fields and unknown properties before account lookup. Registration, credential write endpoints, refresh/logout, OAuth, RBAC and UI integration remain separate work. The frontend retains its demo session.
+
+`passwordHash` is optional for legacy accounts. Explicit provisioning must use `hashPassword` from `src/auth/password.ts` (compiled as `dist/auth/password.js`), with a private password supplied by the provisioning caller. Format: `scrypt$131072$8$1$<32 lowercase hex salt characters>$<128 lowercase hex derived-key characters>`. It uses Node's asynchronous scrypt, N=131072, r=8, p=1, 16 random salt bytes, 64 derived bytes, and 256 MiB maximum memory. Verification uses `timingSafeEqual`; unknown accounts and unusable/missing hashes still perform a dummy derivation with the same work factors. See [Node crypto documentation](https://nodejs.org/api/crypto.html). Provisioning must normalize aliases with the same rule and ensure `memberId` references a valid member; the authentication API performs no credential/member writes. Never derive credentials from member profile data. Seed accounts receive no default password. Reseeding preserves explicitly provisioned account credentials.
+
+Install updated schema/indexes on a guarded local target using `npm run database:seed-local`; this uses only repository synthetic data. Optional credential fields are validated on future writes. Review and resolve existing invalid credential fields or duplicate aliases before applying DDL; startup does not migrate data or create indexes. Cloud schema changes, provisioning and environment changes require their separate authorized operation. The disposable test below provisions a synthetic account and removes only its generated UUID database; it creates no reusable demo login.
+
+| Configuration | Contract |
+| --- | --- |
+| `JWT_SECRET` | Private server-only random signing material, at least 32 UTF-8 bytes and not blank; no default. Use separate secrets per environment and keep them out of logs, source and `VITE_` variables. |
+| `JWT_ACCESS_TTL_SECONDS` | Integer 60–3600, default 900. |
+
+Missing `JWT_SECRET` leaves health/readiness available but makes token issuance and verification return safe `503 AUTH_UNAVAILABLE`; an explicitly empty/short/blank secret or invalid TTL fails application construction with variable names only. No token can be issued without valid configuration. HS256 is the only accepted algorithm. Tokens contain `sub` (stable account ID), `role` (`club_admin` or `member`), `iat`, `exp`, `iss: "179fc-mms"` and `aud: "179fc-mms-api"`. Verification requires correct signature, issuer/audience, integer timestamps, valid role, nonempty string subject, expiry, no future issued-at/not-before, and a lifetime no longer than 3600 seconds. `/me` returns the current persisted role and rejects a deleted account. Business permission enforcement remains 179FC-17. JWT options follow the [jsonwebtoken API](https://www.npmjs.com/package/jsonwebtoken).
+
+Auth errors contain exactly `statusCode`, `code`, `message`; no submitted values, validation field names, raw driver errors or token details. All auth success/error responses set `Cache-Control: no-store`, including malformed JSON and oversized bodies. The global error filter sanitizes only `/v1/auth` (and its Vercel prefix); other endpoints retain Nest's error envelope. This code does not log credentials, hashes, signing keys, database documents, Authorization headers or issued tokens.
+
+| Status / code | Meaning |
+| --- | --- |
+| `400 VALIDATION_ERROR` | `Check your sign-in details.`; missing/invalid payload or malformed JSON |
+| `401 INVALID_CREDENTIALS` | `Email or username, or password is incorrect.`; unknown account, wrong password, missing/unusable hash or ambiguous account |
+| `401 UNAUTHENTICATED` | `Please sign in to continue.`; absent/malformed header, invalid/expired JWT or missing current account |
+| `413 PAYLOAD_TOO_LARGE` | Body exceeds the HTTP parser limit; safe sign-in message |
+| `503 AUTH_UNAVAILABLE` | `Sign-in is temporarily unavailable. Try again.`; missing signing configuration, disabled/unavailable MongoDB or derivation failure |
+| `500 INTERNAL_ERROR` | Generic retry message; unexpected auth failure |
+
+Self-check from `backend/` with Node 26:
+
+```powershell
+npm run test:ci
+$env:DATABASE_URI = 'mongodb://127.0.0.1:27017'
+$env:DATABASE_NAME = '179fc_mms_ci_local'
+$env:DATABASE_TEST_URI = 'mongodb://127.0.0.1:27017'
+npm run test:database
+```
+
+The database runner requires Python plus `../tests/database/requirements.txt`. It combines actual bootstrap readiness with HTTP → MongoDB → password/JWT → response checks, including schema/index rejection, normalized aliases, exact public account projection, deleted accounts and outages. Run `tests/database/` as documented there for seed regression. These local checks do not satisfy the issue's read-only Atlas Database CI acceptance: That remains dependent on 179FC-22. Existing CI uses temporary MongoDB and must not be reported as Atlas PASS.
 
 ## Test Location
 

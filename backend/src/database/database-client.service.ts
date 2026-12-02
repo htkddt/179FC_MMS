@@ -52,6 +52,13 @@ export class DatabaseClientService implements OnModuleInit, OnModuleDestroy {
     await client?.close();
   }
 
+  getDatabase(): Db {
+    if (!this.database) {
+      throw new Error('Database is unavailable.');
+    }
+    return this.database;
+  }
+
   async getReadiness(): Promise<DatabaseReadiness> {
     if (!this.config.enabled) {
       return 'disabled';

@@ -193,6 +193,15 @@ def schema_for(collection: str) -> dict:
     properties = {field: {"bsonType": "string", "minLength": 1} for field in fields}
     if collection == "accounts":
         properties["role"]["enum"] = list(ACCOUNT_ROLES)
+        # Optional credentials: Legacy synthetic accounts stay unable to sign in.
+        properties["loginIdentifiers"] = {
+            "bsonType": "array", "minItems": 1, "maxItems": 2, "uniqueItems": True,
+            "items": {"bsonType": "string", "pattern": r"^[a-z0-9][a-z0-9._+@-]{0,253}\z"},
+        }
+        properties["passwordHash"] = {
+            "bsonType": "string",
+            "pattern": r"^scrypt\$131072\$8\$1\$[a-f0-9]{32}\$[a-f0-9]{128}\z",
+        }
     return {"$jsonSchema": {"bsonType": "object", "required": list(fields),
                             "properties": properties}}
 
@@ -234,10 +243,17 @@ def apply_dataset(database, dataset: dict[str, list[dict]]) -> dict[str, int]:
         if name == "accounts":
             database[name].create_index("memberId", unique=True, name="account_member_unique",
                                         partialFilterExpression={"memberId": {"$type": "string"}})
+            database[name].create_index("loginIdentifiers", unique=True,
+                                        name="account_login_identifier_unique",
+                                        partialFilterExpression={"loginIdentifiers": {"$type": "array"}})
     for name, documents in dataset.items():
         for document in documents:
-            database[name].replace_one({"id": document["id"], **owner_filter(name)},
-                                       copy.deepcopy(document), upsert=True)
+            selector = {"id": document["id"], **owner_filter(name)}
+            if name == "accounts":
+                # Reseeding synthetic graph fields must not erase provisioned credentials.
+                database[name].update_one(selector, {"$set": copy.deepcopy(document)}, upsert=True)
+            else:
+                database[name].replace_one(selector, copy.deepcopy(document), upsert=True)
     # No pruning: stale members may still be referenced and must not be deleted implicitly.
     return {name: len(documents) for name, documents in dataset.items()}
 

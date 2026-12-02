@@ -21,7 +21,7 @@
 | Area | Technology | Status |
 | --- | --- | --- |
 | Web client | React, React Router, JavaScript, JSX, CSS, Vite | Feature development |
-| API | NestJS, TypeScript, official MongoDB Node.js driver | Local MongoDB foundation; feature APIs not implemented |
+| API | NestJS, TypeScript, official MongoDB Node.js driver | MongoDB foundation, JWT sign-in and current-account API |
 | Virtual assistant | Python, FastAPI | Planned |
 | Testing | Node test-runner checks under `tests/frontend/`, `tests/backend/`, and `tests/deployment/`, plus Playwright Organization flows under `tests/frontend/` | Initial coverage; frontend and backend CI run on pull requests |
 | Automation | Python scripts for new or modified automation | Planned |
@@ -72,11 +72,13 @@ After Kiet Huynh has started MongoDB manually and reviewed the target database n
 
 Stop MongoDB with the service manager or console process used for Kiet Huynh's manual installation. To destroy trial data, first confirm the intended local `DATABASE_NAME`, then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This operation is destructive and is not performed by this repository.
 
+The backend exposes `POST /v1/auth/sign-in` and `GET /v1/auth/me` (`/api` prefix on Vercel) with MongoDB account lookup, scrypt password verification and expiring HS256 access JWTs. Configure a private `JWT_SECRET` and explicitly provision credentials before API use; legacy seed accounts have no default password. See [backend authentication contract and tests](backend/README.md#jwt-sign-in-and-current-account-179fc-15). Frontend session integration, refresh/logout and role permissions remain separate work. Local MongoDB checks do not replace the read-only Atlas Database CI acceptance dependent on 179FC-22.
+
 ### Temporary frontend demo access
 
 - Vercel is the configured production deployment target for the frontend and backend services. This configuration does not make the application an operational production service.
 - Guest access is the default: `/dashboard`, Posts, Settings, Help, and 179 Assist remain visible without a session. `/employees`, `/employees/:memberId`, and `/organization` redirect guests to Sign-in and retain the intended internal destination. Clicking **Sign in to 179FC** creates a mock Club Admin session in the browser tab?s `sessionStorage`; email and password values are not validated or transmitted. Logout clears that session and returns to the guest Dashboard.
-- The Vercel target has no real authentication, authorization, backend persistence, or access boundary yet. Do not enter real account credentials, member data, or other personal/sensitive information there.
+- The frontend demo session provides no enforced server access boundary. Backend JWT endpoints require separately configured signing material and provisioned accounts and are not connected to that demo session. Do not enter real account credentials, member data, or other personal/sensitive information in the demo.
 - Before using the application operationally or with real accounts/member data, replace demo access with real account lookup, credential verification, session handling, authorization, role/permission enforcement, and server-side persistence.
 
 ### Where Post Create is implemented
@@ -185,7 +187,7 @@ Stop MongoDB with the service manager or console process used for Kiet Huynh's m
 | Workstream | Planning | Foundation | Feature Development | Test Coverage | Current Result |
 | --- | --- | --- | --- | --- | --- |
 | Frontend | Complete | Complete | In progress | Initial coverage | Responsive guest-capable React portal with mock sign-in for protected Employees/Organization, dashboard, member directory/profile, interactive organization chart, posts, settings, help, and 179 Assist |
-| Backend | Complete | MongoDB local schemas and synthetic seed | Feature APIs not started | Node unit/integration and separate local Python database tests | NestJS health/readiness, guarded local MongoDB, account/member/team validators and seed; frontend remains on mocks |
+| Backend | Complete | MongoDB local schemas and synthetic seed | JWT sign-in/current-account implemented | Node unit/HTTP/JWT, real local MongoDB and Python seed checks | Health/readiness, access JWTs and safe account projection; frontend remains on mocks |
 | Chatbot | Complete | Not started | Not started | Planned | FastAPI delivery plan |
 | Designs | Complete | Not started | Not started | Not started | Asset and handoff plan |
 | Scripts | Complete | Local seed and mock importer complete | In progress | Separate Python unittest suites under tests/database | Guarded synthetic seed/importer with shared domain ownership, indexes and validation |
