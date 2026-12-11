@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold exposes a health endpoint and provides the module structure for future member-management APIs.
+This directory contains the NestJS HTTP API for 179FC_MMS, including health/readiness, JWT sign-in and current-account endpoints.
 
 ## Stack
 
@@ -13,7 +13,7 @@ This directory contains the NestJS HTTP API for 179FC_MMS. The initial scaffold 
 
 ## MongoDB foundation
 
-The backend has a local MongoDB connection foundation using the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs local account/member/team collection validators and indexes and seeds a synthetic graph; no business API or repository/authentication contract is implemented yet.
+The backend uses the official MongoDB Node.js driver in `src/database/`. The Python tooling in `../scripts/database/` installs account/member/team validators and indexes and seeds a synthetic graph. `src/auth/` reads account credentials and issues/verifies access JWTs.
 
 `DatabaseConfigModule` loads `backend/.env`, validates the database contract before providers are created, and reports only variable names in validation errors. `DatabaseClientService` connects with an explicit timeout, pings the configured database during startup, and closes its client when Nest shuts down. Startup fails with a fixed diagnostic category (TLS, DNS, authentication, authorization, network, selection timeout, or unknown); raw driver errors, topology, URI and credentials are never forwarded to application logs.
 
@@ -78,7 +78,7 @@ python scripts/database/seed-local.py --target deploy --env-file backend/.env.pr
 
 Deploy defaults to empty `teams`, `members`, and `accounts` with 179FC-14's validators/indexes. It refuses any nonempty target database before schema changes. Synthetic cloud seed requires `--include-synthetic` and a confirmed `_preview` database; production synthetic seed is refused. The frontend mock importer remains local-only. See [deploy guards and recovery](../scripts/database/README.md#atlas-deploy-mode).
 
-Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI uses ephemeral MongoDB; live Atlas readiness remains separate.
+Verify `/health/ready` locally or `/api/health/ready` on Vercel; require HTTP `200` and `database: "ready"`. Metadata reads, green builds and configured variables are not cloud connectivity evidence. CI runs read-only Atlas smoke; local schema/seed/JWT correctness and Vercel deployment readiness remain separate checks.
 
 `src/main.ts` exports a single startup Promise. Local startup initializes the database and calls `listen` automatically. With Vercel's `VERCEL=1`, it instead calls `app.init()` without opening a listener. The ESM Vercel entrypoint awaits that Promise and default-exports the native Express request handler for the platform's HTTP runtime. Relying only on the asynchronous listening side effect can leave server detection waiting even after Nest reports a successful database connection and startup. The Database smoke test exercises the local bootstrap; the Linux artifact test imports the actual bundled handler with application listening forbidden and serves real HTTP requests through the exported function.
 
@@ -106,7 +106,7 @@ npm run test:atlas
 - `test:ci` runs `npm run build` followed by the complete test suite as a local combined command. Backend CI instead has separate Build and Test jobs: Build runs `npm ci` and `npm run build`; Test uses `needs: build`, installs dependencies independently, then runs `npm test` and `npm run test:deployment`. The latter rebuilds `dist/` on the Test runner for packaging checks; build output is not shared between runners. Build failure skips Test without a condition override.
 - `test:deployment` build backend rồi kiểm tra `vercel.json`, Backend/Frontend CI, việc gỡ GitHub Pages deployment actions/permissions và artifact Vercel thực tế. Glob `../tests/deployment/integration/*.test.mjs` chạy cả suite orchestration chung `ci-workflow.test.mjs`; suite này không chạy trong frontend `npm test`. Source nằm trong `../tests/deployment/integration/`, fixture dùng chung nằm riêng trong `../tests/deployment/fixtures/`; builder `@vercel/backends@28.0.0` chỉ là devDependency phục vụ regression test.
 
-`test:database` remains a QA-local runner for `../tests/backend/integration/backend-readiness.test.ts`: it starts the real Nest module against a credential-free loopback URI and disposable `179fc_*_local` database, checks HTTP readiness and closes app/driver handles. It is excluded from ordinary `test:integration` and CI. Tester runs the Python schema/seed/data suites in `../tests/database/` with local MongoDB and records those results separately.
+`test:database` remains a QA-local runner for `../tests/backend/integration/backend-readiness.test.ts`, `auth-mongodb.test.ts` and `auth-manual-account.test.ts`: it starts the real Nest module against a credential-free loopback URI, checks HTTP readiness plus JWT sign-in/current-account using disposable synthetic fixtures, verifies the manual provisioner's account through HTTP, and closes app/driver handles. It is excluded from ordinary `test:integration` and CI. Tester runs the Python schema/seed/data suites in `../tests/database/` with local MongoDB and records those results separately.
 
 `test:atlas` is the separate Database CI smoke runner. It validates the independently confirmed Atlas SRV host and fixed non-production database `179fc_mms_preview` before constructing a client, starts the actual backend on an OS-assigned port, requires HTTP 200 and the exact readiness payload, and closes app/driver handles. Its only database command is `ping`; it performs no seed, migration, collection/index changes or member queries. All child runtime output is captured in memory; error/fatal, startup/readiness failures, absent success evidence, cleanup failure or the 30-second child timeout fail the command. Only sanitized categories and a verified success summary reach CI. See [Atlas CI setup and Tester evidence](../tests/backend/README.md#atlas-ci-smoke). Offline target/log guards and mocked-driver HTTP regressions run in `npm test`; they do not prove live Atlas access.
 
@@ -134,6 +134,12 @@ Stop MongoDB using the service manager or console process selected during manual
 
 To destructively clear trial data, first verify that the local `DATABASE_NAME` is the intended target. Then use the MongoDB shell or administration tool to run `db.dropDatabase()` against that database. This removes all data in the selected database; start MongoDB manually again and optionally rerun `npm run database:import-mocks` when a fresh synthetic dataset is needed.
 
+## JWT sign-in design reference — 179FC-15
+
+The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines the design boundary and acceptance cases. The [implemented contract below](#jwt-sign-in-and-current-account-179fc-15) documents the actual endpoints, DTO limits, hash format, JWT configuration and tests. Vercel paths gain `/api`; the frontend still uses its demo session.
+
+179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`). This implementation adds optional login aliases and password hashes without default-password seed accounts. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. WEB-22's read-only non-production Atlas smoke is now integrated; its Database CI result must be verified on this PR's new full head SHA.
+
 ## Planned Flow
 
 1. Define the member domain model, authentication model, and permissions.
@@ -143,7 +149,7 @@ To destructively clear trial data, first verify that the local `DATABASE_NAME` i
 
 ## Organization and Employees integration handoff
 
-The frontend now supports cross-team member transfers from the Organization canvas and the member ellipsis menu. Both use the async `transferMemberTeam({ memberId, targetTeam })` adapter in `frontend/src/features/employees/api/membersApi.js`. It currently writes a partial team update to the shared browser profile store; this backend still exposes only its health/scaffold endpoint.
+The frontend now supports cross-team member transfers from the Organization canvas and the member ellipsis menu. Both use the async `transferMemberTeam({ memberId, targetTeam })` adapter in `frontend/src/features/employees/api/membersApi.js`. It currently writes a partial team update to the shared browser profile store; the backend exposes health/authentication endpoints but no membership transfer API.
 
 The full [proposed contracts and client synchronization sequence](../frontend/README.md#organization-backend-integration-contract-proposed-not-implemented) define future team/member reads, `PATCH /v1/members/:memberId/team`, and personal chart preferences. These are proposed endpoints, not implemented routes.
 
@@ -154,6 +160,90 @@ Implementation requirements:
 3. Have Organization, Employees and Employee profile consume the same canonical member store. Invalidate/update list/detail/team/group caches after success and broadcast/refetch changes for other active clients. Reject stale profile saves rather than silently overwriting a newer transfer.
 4. Keep personal chart positions, scale/collapse/hidden preferences and Reset layout separate from membership. Hiding/collapsing/resetting the diagram must never delete a team, remove members or revert a transfer.
 5. Support idempotent retries, invalid/deleted destination handling, failed-write rollback and conflict refetch. Add transaction, authorization, concurrency, preserved-field, empty-team and response-consistency tests under `tests/backend/`.
+
+## JWT sign-in and current account (179FC-15)
+
+Local endpoints gain `/api` on Vercel:
+
+| Endpoint | Input | Success |
+| --- | --- | --- |
+| `POST /v1/auth/sign-in` | JSON `{ "identifier": "email-or-username", "password": "..." }` | `200` with exactly `accessToken`, `tokenType: "Bearer"`, `expiresIn` (seconds) |
+| `GET /v1/auth/me` | `Authorization: Bearer <access-token>` | `200` with exactly `id`, `role`, `memberId` from a fresh account lookup |
+
+Identifiers are trimmed and lowercased, then must match `^[a-z0-9][a-z0-9._+@-]{0,253}$` (1–254 ASCII characters). Email and username are aliases in one account `loginIdentifiers` array (1–2 distinct canonical strings). A unique partial multikey index across that shared namespace prevents email/username collisions across accounts. Authentication also refuses ambiguous matches if legacy data predates the index. Account IDs and member links use stable domain IDs, not MongoDB `_id`. Passwords are 1–1024 UTF-16 code units; case, Unicode and leading/trailing whitespace are preserved. Reject missing/null/non-string fields and unknown properties before account lookup. Registration, credential write endpoints, refresh/logout, OAuth, RBAC and UI integration remain separate work. The frontend retains its demo session.
+
+`passwordHash` is optional for legacy accounts. Explicit provisioning must use `hashPassword` from `src/auth/password.ts` (compiled as `dist/auth/password.js`), with a private password supplied by the provisioning caller. Format: `scrypt$131072$8$1$<32 lowercase hex salt characters>$<128 lowercase hex derived-key characters>`. It uses Node's asynchronous scrypt, N=131072, r=8, p=1, 16 random salt bytes, 64 derived bytes, and 256 MiB maximum memory. Verification uses `timingSafeEqual`; unknown accounts and unusable/missing hashes still perform a dummy derivation with the same work factors. See [Node crypto documentation](https://nodejs.org/api/crypto.html). Provisioning must normalize aliases with the same rule and ensure `memberId` references a valid member; the authentication API performs no credential/member writes. Never derive credentials from member profile data. Seed accounts receive no default password. Reseeding preserves explicitly provisioned account credentials.
+
+Install updated schema/indexes on a guarded local target using `npm run database:seed-local`; this uses only repository synthetic data. Optional credential fields are validated on future writes. Review and resolve existing invalid credential fields or duplicate aliases before applying DDL; startup does not migrate data or create indexes. Cloud schema changes, provisioning and environment changes require their separate authorized operation. The disposable test below provisions a synthetic account and removes only its generated UUID database; it creates no reusable demo login.
+
+| Configuration | Contract |
+| --- | --- |
+| `JWT_SECRET` | Private server-only random signing material, at least 32 UTF-8 bytes and not blank; no default. Use separate secrets per environment and keep them out of logs, source and `VITE_` variables. |
+| `JWT_ACCESS_TTL_SECONDS` | Integer 60–3600, default 900. |
+
+Missing `JWT_SECRET` leaves health/readiness available but makes token issuance and verification return safe `503 AUTH_UNAVAILABLE`; an explicitly empty/short/blank secret or invalid TTL fails application construction with variable names only. No token can be issued without valid configuration. HS256 is the only accepted algorithm. Tokens contain `sub` (stable account ID), `role` (`club_admin` or `member`), `iat`, `exp`, `iss: "179fc-mms"` and `aud: "179fc-mms-api"`. Verification requires correct signature, issuer/audience, integer timestamps, valid role, nonempty string subject, expiry, no future issued-at/not-before, and a lifetime no longer than 3600 seconds. `/me` returns the current persisted role and rejects a deleted account. Business permission enforcement remains 179FC-17. JWT options follow the [jsonwebtoken API](https://www.npmjs.com/package/jsonwebtoken).
+
+Auth errors contain exactly `statusCode`, `code`, `message`; no submitted values, validation field names, raw driver errors or token details. All auth success/error responses set `Cache-Control: no-store`, including malformed JSON and oversized bodies. The global error filter sanitizes only `/v1/auth` (and its Vercel prefix); other endpoints retain Nest's error envelope. This code does not log credentials, hashes, signing keys, database documents, Authorization headers or issued tokens.
+
+| Status / code | Meaning |
+| --- | --- |
+| `400 VALIDATION_ERROR` | `Check your sign-in details.`; missing/invalid payload or malformed JSON |
+| `401 INVALID_CREDENTIALS` | `Email or username, or password is incorrect.`; unknown account, wrong password, missing/unusable hash or ambiguous account |
+| `401 UNAUTHENTICATED` | `Please sign in to continue.`; absent/malformed header, invalid/expired JWT or missing current account |
+| `413 PAYLOAD_TOO_LARGE` | Body exceeds the HTTP parser limit; safe sign-in message |
+| `503 AUTH_UNAVAILABLE` | `Sign-in is temporarily unavailable. Try again.`; missing signing configuration, disabled/unavailable MongoDB or derivation failure |
+| `500 INTERNAL_ERROR` | Generic retry message; unexpected auth failure |
+
+Self-check from `backend/` with Node 26:
+
+```powershell
+npm run test:ci
+$env:DATABASE_URI = 'mongodb://127.0.0.1:27017'
+$env:DATABASE_NAME = '179fc_mms_ci_local'
+$env:DATABASE_TEST_URI = 'mongodb://127.0.0.1:27017'
+npm run test:database
+```
+
+The local database runner requires Python plus `../tests/database/requirements.txt`. It combines actual bootstrap readiness with HTTP → MongoDB → password/JWT → response checks, including schema/index rejection, normalized aliases, exact public account projection, deleted accounts and outages. Run `tests/database/` as documented there for seed regression. Database CI separately runs `npm run test:atlas` with read-only non-production Atlas configuration from WEB-22; it never seeds or runs local correctness tests. Ordinary unit/integration runners include both auth checks and the isolated Atlas regression suite. Local results do not establish Atlas CI PASS; Tester must verify the Database job and clean smoke logs on the new full PR head SHA.
+
+## Manual synthetic local account
+
+Use this walkthrough after Tester records QA and CI PASS on the current conflict-free PR head. The ordinary test fixture deletes its account/database on completion. The explicit manual provisioner instead leaves one isolated synthetic login available for your own local session.
+
+From the repository root, with MongoDB already running on loopback and Python requirements installed:
+
+```powershell
+python scripts/database/provision-jwt-local.py
+```
+
+Enter your own private password at the hidden prompts. The identifier is `jwt-manual@example.invalid` (or `jwt-manual`), role `member`; there is no supplied/default password. The command touches only `179fc_jwt_manual_local`, refuses unrelated records, and can be rerun to rotate the password. [Provisioning guards](../scripts/database/README.md#manual-synthetic-jwt-login) describe the full boundary.
+
+In a dedicated PowerShell terminal, from `backend/`, start this exact local target. The randomly generated signing key is captured into that process environment and must remain private:
+
+```powershell
+$env:DATABASE_ENABLED = 'true'
+$env:DATABASE_URI = 'mongodb://127.0.0.1:27017'
+$env:DATABASE_NAME = '179fc_jwt_manual_local'
+$env:JWT_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
+$env:PORT = '3000'
+npm run build
+npm run start:prod
+```
+
+In another private PowerShell terminal, re-enter the password you chose, capture the token in memory, and request the current account:
+
+```powershell
+$manualPassword = Read-Host 'Synthetic password' -AsSecureString
+$manualCredential = [System.Net.NetworkCredential]::new('', $manualPassword)
+$manualBody = @{ identifier = 'jwt-manual@example.invalid'; password = $manualCredential.Password } | ConvertTo-Json
+$manualToken = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3000/v1/auth/sign-in' -ContentType 'application/json' -Body $manualBody
+Invoke-RestMethod -Uri 'http://127.0.0.1:3000/v1/auth/me' -Headers @{ Authorization = "Bearer $($manualToken.accessToken)" }
+Remove-Variable manualPassword, manualCredential, manualBody, manualToken
+```
+
+Expected current-account fields are exactly `id: account-jwt-manual-member`, `role: member`, `memberId: jwt-manual-member`; neither password/hash nor token is printed by the walkthrough. Avoid shell transcripts or verbose request logging. Changing the backend signing key invalidates previously issued tokens. Stop the foreground server with Ctrl+C and close its terminal to discard the private environment. Cleanup of the dedicated manual database is deliberate, using the existing local database cleanup guidance; the provisioner never deletes data.
+
+This verifies backend API access. The frontend sign-in form still creates its separate demo session. This workflow does not write to Preview; a Preview login needs approved provisioning, exact deployment/head verification and a private credential channel.
 
 ## Test Location
 

@@ -105,6 +105,14 @@ test("isolates explicit Atlas secrets to the read-only Database smoke step", asy
   assert.match(scripts['test:atlas'], /atlas-readiness\.test\.ts$/);
   assert.doesNotMatch(scripts['test:atlas'], /DATABASE_ENABLED=false|ATLAS_FIXTURE|preload/);
   assert.doesNotMatch(scripts['test:integration'], /atlas-readiness\.test\.ts/);
+  // Merging authentication must retain both feature and Atlas regression coverage.
+  assert.match(scripts['test:integration'], /auth-http\.test\.ts/);
+  assert.match(scripts['test:integration'], /atlas-smoke-regression\.test\.ts/);
+  assert.match(scripts['test:unit'], /unit\/\*\.test\.ts/);
+  assert.match(scripts['test:database'], /backend-readiness\.test\.ts/);
+  assert.match(scripts['test:database'], /auth-mongodb\.test\.ts/);
+  assert.match(scripts['test:database'], /auth-manual-account\.test\.ts/);
+  assert.doesNotMatch(scripts['test:database'], /atlas-readiness\.test\.ts/);
 });
 
 test("owns cancellation in the caller and grants only read permission to callees", async () => {

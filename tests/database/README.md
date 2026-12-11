@@ -25,9 +25,11 @@ This suite is skipped unless `RUN_DATABASE_TESTS=true`. A skipped suite is not d
 
 Live checks cover two CLI seed runs, repeatable `_id` values and counts, preservation of unrelated and stale records, enrichment of legacy imported members, ownership/ID/link collisions before writes, MongoDB shape/role validators and unique indexes, invalid graphs without database effects, and seed/importer interoperability in both orders.
 
-Cross-collection references are checked by the seed before writing. MongoDB JSON Schema alone does not enforce foreign keys; arbitrary direct writes must use their own relationship validation. No API/authentication behavior is covered.
+Credential regressions verify that legacy accounts remain without credentials, reseeding preserves explicitly provisioned hashes/aliases, and MongoDB rejects duplicate, mixed-case, empty or repeated aliases. Cross-collection references are checked by the seed before writing. MongoDB JSON Schema alone does not enforce foreign keys; arbitrary direct writes must use their own relationship validation. HTTP/JWT behavior is covered separately by `tests/backend/integration/auth-mongodb.test.ts` through backend `npm run test:database`.
 
 ## QA local correctness and CI boundary
+
+`test_provision_jwt_local.py` adds offline guards for unsafe targets/passwords and opt-in UUID MongoDB cases for a manual synthetic member/login, explicit password rotation, and preservation of unrelated records. The interoperability case runs Node against `backend/dist/auth/password.js` to verify the Python-generated hash, including password whitespace/Unicode. Install backend dependencies and run `npm run build` in `backend/` before the complete opt-in Python suite, using Node 26. The test drops only its own `179fc_jwt_manual_<UUID>_local` database and leaves no persistent manual credential.
 
 Tester runs these correctness suites during QA against manually started loopback MongoDB. With `RUN_DATABASE_TESTS=true` and `DATABASE_TEST_URI=mongodb://127.0.0.1:27017`, run `python -m unittest discover -s tests/database -p 'test_*.py' -v` from the repository root after installing requirements. Offline deploy guards mock cloud clients; live checks use UUID loopback databases. Record full candidate SHA, command, exit code, test totals/skips and schema/seed/data results. Skipped live cases or an unavailable MongoDB are not QA database PASS.
 

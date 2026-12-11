@@ -79,6 +79,8 @@ Historical exports do not include a Figma source URL or known export date. The S
 
 `SignInPage` sits outside `AppShell` and uses a split layout: a brand/message area on the left and a form on the right. The form includes email and password fields, a “forgot password” action, submit button, and an administrator-contact help message. It should use a real `<form>`, labels bound to inputs, and field-level error messages. The current sign-in is a demo session, not real authentication.
 
+The [179FC-15 JWT integration handoff](Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) adds proposed backend request/response states, generic credential errors, current-account outcomes, synthetic-data acceptance cases and accessibility requirements for later client integration. It is a Markdown specification only; the PNG, demo form and Figma assets are unchanged. Developer owns the credential schema and API implementation; frontend integration, refresh/logout and RBAC are separate work.
+
 ### Dashboard
 
 | Component | Content represented in the design |

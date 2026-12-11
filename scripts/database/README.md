@@ -67,13 +67,29 @@ From `backend/`, `npm run database:seed` invokes the same Python entrypoint. Bot
 | Community | `community` |
 | Medical | `medical` |
 
-The current fixture produces 8 teams, 30 members and 30 accounts. Synthetic `tuan-kiet` gets account role `club_admin`; all other accounts get `member`. This assignment is explicit, independent of the free-text `members.role` job title. Accounts contain no password, credential, token or authentication implementation.
+The current fixture produces 8 teams, 30 members and 30 accounts. Synthetic `tuan-kiet` gets account role `club_admin`; all other accounts get `member`. This assignment is explicit, independent of the free-text `members.role` job title. Seeded accounts have no password or default credential and cannot sign in until explicitly provisioned.
+
+179FC-15 adds optional account `loginIdentifiers` (1–2 unique lowercase canonical ASCII aliases) and `passwordHash` (bounded scrypt format). A unique partial multikey `account_login_identifier_unique` index prevents email/username collisions across accounts while allowing legacy records with no aliases. Validators enforce canonical alias and hash format; no provisioning runs during seed/startup. Reseeding updates owned account graph fields while preserving provisioned credentials. See [JWT contract and provisioning boundary](../../backend/README.md#jwt-sign-in-and-current-account-179fc-15). Existing conflicting aliases/credential fields require manual review before applying schema/indexes; this initializer does not normalize or rewrite them.
 
 `database_seed.py` is the shared implementation. It validates the entire graph (required fields, duplicate stable IDs, role enum, one account per member, member/team and account/member references) before connecting or writing. MongoDB strict/error JSON Schema validators enforce shapes and role enum on subsequent inserts/updates; foreign-key enforcement across collections remains the writer's responsibility. Unique stable-ID indexes are partial on string IDs, preserving unrelated legacy records without IDs. Existing invalid unrelated records are not rewritten or removed; after validators are installed, any future update of such a record must meet the schema. Pre-existing duplicate string IDs or conflicting indexes fail the operation for manual review.
 
 Accounts/teams use `_localSeed.source=179fc-local-domain-v1`; members retain `_mockImport.source=frontend/src/mocks/members.js:members`. Both commands delegate domain writes to this same seed, so an existing imported member is enriched with `teamId` in place, preserving its MongoDB `_id`. The importer also seeds teams/accounts; its remaining nine collection mappings are unchanged. Neither command prunes domain collections: stale records may still be referenced. A changed fixture upserts owned records by stable ID without deleting old records. An ID or account/member link owned by another source causes a failure before schema/data writes. Run one writer at a time: local standalone MongoDB provides no multi-collection transaction here. A database/index failure can leave partial schema or owned upserts; resolve the reported conflict and rerun. No automatic rollback or destructive cleanup is performed.
 
-Run the offline and live suites documented in [`tests/database/README.md`](../../tests/database/README.md). Database CI runs both against disposable MongoDB plus a backend readiness smoke test. Ordinary Node unit/artifact tests remain database-disabled; CI never uses cloud credentials.
+Run the offline and live suites documented in [`tests/database/README.md`](../../tests/database/README.md) for QA with disposable loopback MongoDB. Database CI separately checks read-only Atlas connectivity/readiness using `test:atlas`; it never seeds, writes, or runs local correctness suites. Ordinary Node unit/artifact tests remain database-disabled.
+
+## Manual synthetic JWT login
+
+After the PR is conflict-free and Tester records QA/CI PASS on its current head, run from the repository root in an interactive terminal:
+
+```powershell
+python scripts/database/provision-jwt-local.py
+```
+
+The command prompts for a private password twice without echo and creates `jwt-manual@example.invalid` (username alias `jwt-manual`, account ID `account-jwt-manual-member`, role `member`) in the dedicated loopback database `179fc_jwt_manual_local`. It creates a synthetic member and team graph with the existing schema/indexes. It never reads `.env`, assigns a default password, writes a credential file, or prints the password/hash. Rerunning explicitly rotates the password while preserving stable IDs. The Python scrypt parameters/format match backend verification.
+
+`--uri` accepts only the existing guarded credential-free loopback URI contract. `--database-name` is limited to `179fc_jwt_manual_local` or `179fc_jwt_manual_<tag>_local`; arbitrary application, Atlas and production databases are refused. Any unrelated collection, ID or ownership marker stops the operation before DDL or writes. Noninteractive execution is refused before prompting, avoiding getpass fallback echo. An interrupted multi-collection write can leave partial synthetic data; rerun against the same isolated target after resolving the failure. The command performs no pruning or automatic deletion.
+
+Configure the local backend to use that exact database and a private signing key, then follow [the manual JWT request walkthrough](../../backend/README.md#manual-synthetic-local-account). This command does not provision a Preview account. Preview use requires an independently authorized write, deployment/SHA verification, and credential delivery through an approved private channel.
 
 ## Atlas deploy mode
 
