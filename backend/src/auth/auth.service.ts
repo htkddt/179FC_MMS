@@ -4,12 +4,17 @@ import { AccessTokenService } from './access-token.service';
 import { authUnavailable, invalidCredentials, unauthenticated } from './auth.errors';
 import { verifyPassword } from './password';
 import { SignInDto } from './sign-in.dto';
+import { RefreshSessionService } from './refresh-session.service';
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly accounts: AccountRepository, private readonly tokens: AccessTokenService) {}
+  constructor(
+    private readonly accounts: AccountRepository,
+    private readonly tokens: AccessTokenService,
+    private readonly sessions: RefreshSessionService,
+  ) {}
 
-  async signIn(input: SignInDto): Promise<{ accessToken: string; tokenType: 'Bearer'; expiresIn: number }> {
+  async signIn(input: SignInDto) {
     this.tokens.assertAvailable();
     const account = await this.accounts.findByIdentifier(input.identifier);
     let valid: boolean;
@@ -20,7 +25,7 @@ export class AuthService {
       throw authUnavailable();
     }
     if (!account || !valid) throw invalidCredentials();
-    return { accessToken: this.tokens.issue(account), tokenType: 'Bearer', expiresIn: this.tokens.expiresIn };
+    return this.sessions.issue(account);
   }
 
   async currentAccount(authorization: string | undefined): Promise<CurrentAccount> {

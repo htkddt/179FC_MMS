@@ -24,6 +24,8 @@ Entry point for unauthenticated users; recovery flow returns to sign-in after co
 
 ## JWT integration handoff — 179FC-15
 
+WEB-16 implementation update: The backend now adds `refreshToken`, `refreshExpiresIn` and `sessionId` to sign-in, with JSON refresh/logout and account-owned session revoke endpoints. The historical WEB-15 proposal below describes the original boundary; use [the implemented lifecycle contract](../../backend/README.md#refresh-token-lifecycle-web-16) for current integration. The demo form/session and this page's visuals stay unchanged. Future clients must serialize refresh, continue the current task on success, require sign-in on `401`, and distinguish network/service errors for deliberate retry. Lost refresh responses may require sign-in because replay revokes the family. Confirm server logout before claiming revocation. Access JWTs already issued survive until their short expiry; clearing the demo session is not evidence of server logout.
+
 This section specifies the proposed backend boundary and observable states for Developer. It does not change the current demo form, its PNG, or its session behavior. UI integration, OAuth, recovery, refresh/logout (179FC-16), and role authorization (179FC-17) remain separate work. No editable Figma source was supplied or changed.
 
 ### Repository evidence

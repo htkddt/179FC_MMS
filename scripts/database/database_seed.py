@@ -185,6 +185,21 @@ def is_owned(collection: str, document: dict) -> bool:
 
 
 def schema_for(collection: str) -> dict:
+    if collection == "refresh_sessions":
+        token_hash = {"bsonType": "string", "pattern": r"^[a-f0-9]{64}\z"}
+        properties = {
+            "_id": {"bsonType": "string", "pattern": r"^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z"},
+            "accountId": {"bsonType": "string", "minLength": 1},
+            "currentHash": token_hash,
+            "usedHashes": {"bsonType": "array", "maxItems": 1000, "uniqueItems": True,
+                           "items": token_hash},
+            "rotations": {"bsonType": "int", "minimum": 0, "maximum": 1000},
+            "createdAt": {"bsonType": "date"},
+            "expiresAt": {"bsonType": "date"},
+            "revokedAt": {"bsonType": ["date", "null"]},
+        }
+        return {"$jsonSchema": {"bsonType": "object", "required": list(properties),
+                                "additionalProperties": False, "properties": properties}}
     fields = {
         "teams": ("id", "name"),
         "members": ("id", "name", "role", "team", "teamId"),
@@ -228,13 +243,18 @@ def apply_dataset(database, dataset: dict[str, list[dict]]) -> dict[str, int]:
     validate_dataset(dataset)
     preflight_database(database, dataset)
     collections = database.list_collection_names()
-    for name in dataset:
+    for name in [*dataset, "refresh_sessions"]:
         options = {"validator": schema_for(name), "validationLevel": "strict",
                    "validationAction": "error"}
         if name in collections:
             database.command("collMod", name, **options)
         else:
             database.create_collection(name, **options)
+        if name == "refresh_sessions":
+            database[name].create_index("expiresAt", expireAfterSeconds=0,
+                                        name="refresh_session_expiry")
+            database[name].create_index("accountId", name="refresh_session_account")
+            continue
         # Legacy unrelated documents without an ID remain untouched.
         database[name].create_index("id", unique=True, name="stable_id_unique",
                                     partialFilterExpression={"id": {"$type": "string"}})
