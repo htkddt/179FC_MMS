@@ -52,14 +52,19 @@ class RbacGuards(unittest.TestCase):
             client.assert_not_called()
 
     def test_schema_update_refuses_production_and_unconfirmed_preview_before_connecting(self):
+        host = "rbac-fixture.mongodb.net"
+        password = secrets.token_urlsafe(16)
+        preview_uri = f"mongodb+srv://rbac-test:{password}@{host}/"
         with patch.object(migration, "MongoClient") as client:
-            for options in [
-                {"uri": "mongodb://127.0.0.1", "name": "production"},
-                {"uri": "mongodb+srv://user:private@cluster.mongodb.net", "name": "mms_preview", "target": "preview"},
-                {"uri": "mongodb+srv://user:private@cluster.mongodb.net", "name": "mms", "target": "preview",
-                 "expected_host": "cluster.mongodb.net", "expected_database": "mms"},
+            for options, message in [
+                ({"uri": "mongodb://127.0.0.1", "name": "production"}, "local"),
+                ({"uri": preview_uri, "name": "mms_preview", "target": "preview"},
+                 "Deploy DATABASE_NAME must match DATABASE_DEPLOY_NAME"),
+                ({"uri": preview_uri, "name": "mms", "target": "preview",
+                  "expected_host": host, "expected_database": "mms"},
+                 "RBAC schema updates require a confirmed _preview target"),
             ]:
-                with self.assertRaises(seed.SeedError):
+                with self.subTest(database=options["name"]), self.assertRaisesRegex(seed.SeedError, message):
                     migration.update(**options)
             client.assert_not_called()
 
