@@ -77,6 +77,26 @@ export class RefreshSessionRepository {
     return { session, refreshToken };
   }
 
+  /** Resolve the account without consuming the token; rotate must recheck the same conditions. */
+  async findAccountId(token: string): Promise<string> {
+    if (!refreshTokenPattern.test(token)) throw unauthenticated();
+    let session: Pick<RefreshSession, 'accountId'> | null;
+    try {
+      session = await this.collection().findOne<Pick<RefreshSession, 'accountId'>>({
+        _id: token.split('.')[0], currentHash: hash(token), revokedAt: null,
+        expiresAt: { $gt: new Date() }, rotations: { $lt: maxSessionRotations },
+      }, { projection: { _id: 0, accountId: 1 } });
+    } catch {
+      throw authUnavailable();
+    }
+    if (!session) {
+      // Consumed/expired/capped tokens still revoke only their matching family.
+      await this.logout(token);
+      throw unauthenticated();
+    }
+    return session.accountId;
+  }
+
   async logout(token: string): Promise<void> {
     if (!refreshTokenPattern.test(token)) throw unauthenticated();
     const tokenHash = hash(token);

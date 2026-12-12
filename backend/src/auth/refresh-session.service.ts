@@ -31,12 +31,14 @@ export class RefreshSessionService {
 
   async refresh(token: string) {
     this.tokens.assertAvailable();
-    const rotated = await this.sessions.rotate(token);
-    const account = await this.accounts.findById(rotated.session.accountId);
+    const accountId = await this.sessions.findAccountId(token);
+    const account = await this.accounts.findById(accountId);
     if (!account) {
-      await this.sessions.revoke(rotated.session.accountId, rotated.session._id);
+      await this.sessions.logout(token);
       throw unauthenticated();
     }
+    // All account reads precede the write. CAS still rejects intervening rotation/logout/revoke.
+    const rotated = await this.sessions.rotate(token);
     return this.response(account, rotated.session, rotated.refreshToken);
   }
 

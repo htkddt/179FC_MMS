@@ -14,7 +14,7 @@ test('refresh/logout/revoke reject invalid payloads before persistence and sanit
   const fail = () => { calls++; throw new Error('synthetic-private-driver-detail'); };
   const module = await Test.createTestingModule({ imports: [AuthModule] })
     .overrideProvider(AccessTokenService).useValue(new AccessTokenService(authTestConfig({ JWT_SECRET: randomUUID() + randomUUID() })))
-    .overrideProvider(RefreshSessionRepository).useValue({ rotate: fail, logout: fail, revoke: fail })
+    .overrideProvider(RefreshSessionRepository).useValue({ findAccountId: fail, rotate: fail, logout: fail, revoke: fail })
     .compile();
   const app = module.createNestApplication({ logger: false });
   configureHttpApplication(app);

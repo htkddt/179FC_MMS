@@ -11,6 +11,8 @@ import { MongoClient } from 'mongodb';
 import request from 'supertest';
 import { configureHttpApplication } from '../../../backend/src/app.config';
 import { AccessTokenService } from '../../../backend/src/auth/access-token.service';
+import { AccountRepository } from '../../../backend/src/auth/account.repository';
+import { authUnavailable } from '../../../backend/src/auth/auth.errors';
 import { AuthModule } from '../../../backend/src/auth/auth.module';
 import { hashPassword } from '../../../backend/src/auth/password';
 import { DatabaseConfigService } from '../../../backend/src/database/database-config.module';
@@ -133,6 +135,28 @@ test('refresh families persist, rotate atomically and fail closed on reuse/logou
     assert.ok((await sessions.findOne({ _id: capped.sessionId as any }))?.revokedAt instanceof Date);
   });
 
+  await t.test('a transient account read failure leaves the refresh token retryable without changing its family', async context => {
+    const issued = await login();
+    const original = await sessions.findOne({ _id: issued.sessionId as any });
+    const lookup = context.mock.method(app!.get(AccountRepository), 'findById', async () => {
+      throw authUnavailable();
+    }, { times: 1 });
+    const failed = await post('refresh', { refreshToken: issued.refreshToken })
+      .expect(503).expect('Cache-Control', 'no-store');
+    assert.deepEqual(failed.body, {
+      statusCode: 503, code: 'AUTH_UNAVAILABLE', message: 'Sign-in is temporarily unavailable. Try again.',
+    });
+    assert.equal(lookup.mock.callCount(), 1);
+    assert.deepEqual(await sessions.findOne({ _id: issued.sessionId as any }), original);
+    const recovered = await refresh(issued.refreshToken);
+    const row = await sessions.findOne({ _id: issued.sessionId as any });
+    assert.equal(row?.rotations, 1);
+    assert.equal(row?.revokedAt, null);
+    assert.deepEqual(row?.usedHashes, [digest(issued.refreshToken)]);
+    assert.ok(row?.currentHash === digest(recovered.refreshToken));
+    await refresh(recovered.refreshToken);
+  });
+
   await t.test('logout accepts current/used tokens, is idempotent and affects only that family', async () => {
     const first = await login();
     const next = await refresh(first.refreshToken);
@@ -190,11 +214,45 @@ test('refresh families persist, rotate atomically and fail closed on reuse/logou
     }
   });
 
+  await t.test('logout/revoke during account lookup are rechecked before the rotation write', async context => {
+    for (const action of ['logout', 'revoke']) {
+      const issued = await login();
+      const accounts = app!.get(AccountRepository);
+      const originalLookup = accounts.findById.bind(accounts);
+      let enter!: () => void;
+      let release!: () => void;
+      const entered = new Promise<void>(resolve => { enter = resolve; });
+      const resumed = new Promise<void>(resolve => { release = resolve; });
+      const lookup = context.mock.method(accounts, 'findById', async (id: string) => {
+        const account = await originalLookup(id);
+        enter();
+        await resumed;
+        return account;
+      }, { times: 1 });
+      const pending = post('refresh', { refreshToken: issued.refreshToken }).then(result => result);
+      try {
+        await Promise.race([entered, pending.then(() => { throw new Error('Refresh bypassed the account lookup pause'); })]);
+        const termination = action === 'logout' ? post('logout', { refreshToken: issued.refreshToken })
+          : post('revoke', { sessionId: issued.sessionId }).set('Authorization', `Bearer ${issued.accessToken}`);
+        await termination.expect(204);
+      } finally {
+        release();
+        lookup.mock.restore();
+      }
+      assert.equal((await pending).status, 401);
+      const row = await sessions.findOne({ _id: issued.sessionId as any });
+      assert.equal(row?.rotations, 0);
+      assert.ok(row?.revokedAt instanceof Date);
+    }
+  });
+
   await t.test('deleted accounts cannot refresh and database failures stay safe and retryable', async () => {
     const issued = await login('synthetic-other');
     await db.collection('accounts').deleteOne({ id: 'synthetic-other' });
     await refused(issued.refreshToken);
-    assert.ok((await sessions.findOne({ _id: issued.sessionId as any }))?.revokedAt instanceof Date);
+    const deleted = await sessions.findOne({ _id: issued.sessionId as any });
+    assert.ok(deleted?.revokedAt instanceof Date);
+    assert.equal(deleted?.rotations, 0);
     const owner = await login();
     await app!.get(DatabaseClientService).onModuleDestroy();
     for (const route of ['refresh', 'logout', 'revoke']) {
