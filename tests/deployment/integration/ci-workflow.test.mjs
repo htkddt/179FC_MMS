@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const workflowsUrl = new URL("../../../.github/workflows/", import.meta.url);
@@ -13,6 +16,66 @@ async function readWorkflow(name) {
     await readFile(new URL(name, workflowsUrl), "utf8"),
   );
 }
+
+function workflowJobs(source) {
+  const jobs = [...source.matchAll(/^  (\w+):\n    name: (.+)\n/gm)];
+  return jobs.map((job, index) => ({
+    id: job[1], source: source.slice(job.index, jobs[index + 1]?.index ?? source.length),
+  }));
+}
+
+function revisionGuard(job) {
+  const step = job.match(/      - name: Verify checked out revision\n([\s\S]*?)(?=\n      - name:|$)/);
+  assert.ok(step, "Every job must verify its checkout before installing dependencies");
+  assert.match(step[1], /        shell: bash\n/);
+  assert.match(step[1], /EXPECTED_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  const run = step[1].match(/        run: \|\n([\s\S]*)/);
+  assert.ok(run, "Revision verification must run a shell assertion");
+  return run[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
+}
+
+test("checks out the immutable PR head and verifies it before dependencies in all five jobs", async () => {
+  for (const [name, expectedJobs] of [["backend-ci.yml", ["build", "test", "database"]], ["frontend-ci.yml", ["build", "test"]]]) {
+    const jobs = workflowJobs(await readWorkflow(name));
+    assert.deepEqual(jobs.map(job => job.id), expectedJobs);
+    for (const { id, source } of jobs) {
+      assert.match(source, /uses: actions\/checkout@v6\n        with:\n          ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/, `${name}/${id}`);
+      revisionGuard(source);
+      const verification = source.indexOf('      - name: Verify checked out revision');
+      assert.ok(verification > source.indexOf('uses: actions/checkout@v6'));
+      assert.ok(verification < source.indexOf('      - name: Set up Node.js'));
+      assert.ok(verification < source.indexOf('run: npm ci'));
+    }
+  }
+});
+
+test("revision guards log the full checkout SHA and stop subsequent work on mismatched or missing SHA", async () => {
+  const cwd = fileURLToPath(new URL('../../../', import.meta.url));
+  const actual = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+  const different = (actual[0] === '0' ? '1' : '0') + actual.slice(1);
+  const bash = process.platform === 'win32'
+    ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : '/bin/bash';
+  for (const name of ['backend-ci.yml', 'frontend-ci.yml']) {
+    for (const { id, source } of workflowJobs(await readWorkflow(name))) {
+      const script = revisionGuard(source) + '\nprintf "revision-guard-passed\\n"\n';
+      for (const expected of [actual, different, '']) {
+        const result = spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script], {
+          cwd, encoding: 'utf8', env: { ...process.env, EXPECTED_HEAD_SHA: expected }, timeout: 10000,
+        });
+        assert.ifError(result.error);
+        assert.ok(result.stdout.includes(`Checked out revision: ${actual}`), `${name}/${id}: ${result.stderr}`);
+        assert.ok(result.stdout.includes(`Expected revision: ${expected}`));
+        if (expected === actual) {
+          assert.equal(result.status, 0);
+          assert.match(result.stdout, /revision-guard-passed/);
+        } else {
+          assert.notEqual(result.status, 0);
+          assert.doesNotMatch(result.stdout, /revision-guard-passed/);
+        }
+      }
+    }
+  }
+});
 
 test("runs both reusable CI workflows from the single pull-request entrypoint", async () => {
   const caller = await readWorkflow("runs.yml");

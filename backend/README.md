@@ -128,6 +128,8 @@ Retest tại SHA `84ef59f3ff799dd0496d643a9a0574c43d0b4a86`, deployment `dpl_D5C
 
 `.github/workflows/runs.yml` triggers CI for active pull requests to `main` and calls `.github/workflows/backend-ci.yml` and `.github/workflows/frontend-ci.yml` through job-level `uses`. Both children accept only `workflow_call`; PR concurrency belongs to `runs.yml`, and all workflows grant only `contents: read`. Backend Build gates independent Test and Database jobs, each installing from `backend/package-lock.json`. Test retains unit, integration and deployment/artifact checks without Atlas secrets. Only the Database smoke step receives explicitly forwarded `ATLAS_CI_URI` and `ATLAS_CI_HOST`; missing configuration fails that job. There is no production deployment or secret/settings provisioning in this workflow. GitHub Pages deployment has been removed while Frontend CI remains active. Kiet Huynh owns CI read-only credential, independently confirmed preview target, runner network access, and operational release configuration.
 
+Backend Build, Test and Database explicitly checkout `${{ github.event.pull_request.head.sha || github.sha }}` and run `Verify checked out revision` before Node setup or dependency installation. The step logs the expected and checked-out full SHA and stops the job on a mismatch; non-PR callers fall back to the event SHA. Tester must compare these log values with the full PR head used for Local/Preview QA. A green check associated with a head is insufficient if its checkout log names another commit.
+
 ## Stop and clean up local MongoDB
 
 Stop MongoDB using the service manager or console process selected during manual installation. The repository does not manage this lifecycle.
