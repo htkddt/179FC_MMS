@@ -51,7 +51,7 @@ class SeedMongoTests(unittest.TestCase):
         for _ in range(2):
             counts = seed.seed_database(self.uri, self.name, initialize_only=True)
             self.assertEqual({"teams": 0, "members": 0, "accounts": 0}, counts)
-            self.assertEqual({"teams", "members", "accounts"}, set(self.db.list_collection_names()))
+            self.assertEqual({"teams", "members", "accounts", "refresh_sessions"}, set(self.db.list_collection_names()))
             self.assertTrue(all(self.db[name].count_documents({}) == 0 for name in counts))
         seed.seed_database(self.uri, self.name, fixture())
         before = self.snapshot()
