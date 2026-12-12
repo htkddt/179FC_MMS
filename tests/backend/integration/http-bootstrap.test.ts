@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import request from 'supertest';
 import { configureHttpApplication } from '../../../backend/src/app.config';
 import { AppModule } from '../../../backend/src/app.module';
+import { Public } from '../../../backend/src/auth/access-policy';
 
 class ValidationProbeDto {
   @IsString()
@@ -19,6 +20,7 @@ class ValidationProbeDto {
 @Controller('test-validation')
 class ValidationProbeController {
   @Post()
+  @Public()
   create(@Body() body: ValidationProbeDto): ValidationProbeDto {
     return body;
   }

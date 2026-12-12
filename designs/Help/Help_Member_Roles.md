@@ -25,3 +25,5 @@ Read with `Help_Member_Roles.png`, `../Organization/Organization.md`, and the Em
 ## Boundary
 
 Displayed roles are not a permission system. Future role changes must be authorized and persisted by backend contracts; the UI must not indicate that a permission was changed until that service confirms it.
+
+The [WEB-17 access contract](../Access/RBAC.md) defines the separate account roles Admin (`club_admin`), Coach (`coach`), Media (`media`) and Member (`member`). A displayed member job title or team never assigns one of these roles. The contract is a backend implementation handoff; this article and the demo do not provide a role editor or a working role-change request service.

@@ -1,5 +1,13 @@
 # Backend Tests
 
+## Four-role RBAC — WEB-17
+
+`integration/rbac-http.test.ts` runs through the actual `AppModule` and global guard with synthetic account lookups. It verifies the complete four-role/default-deny matrix, invalid/conflicting policies, controller inheritance and complete method overrides, role OR plus ownership AND, account/member namespaces, absent/erroring resolvers, role/principal spoofing, stale claims, single account lookup, public endpoints, CORS, safe 401/403/503/500 and `no-store`. It runs both local paths and `/api` paths in the ordinary `npm run test:ci` suite. The existing ValidationPipe probe is explicitly public so it continues to test DTO behavior with the global guard active.
+
+`integration/rbac-mongodb.test.ts` runs in `npm run test:database`. It provisions four synthetic persisted account/member pairs in a disposable `179fc_rbac_manual_<UUID>_local` database, signs in using actual password verification/JWTs, and checks cross-role denial, default-deny before mutation, trusted stored resource ownership, title/role independence, role changes with old tokens, invalid/deleted accounts and dependency outages. Python and `tests/database/requirements.txt` plus manually started loopback MongoDB are required. No fixture controller is added to production. The app, clients and generated database are cleaned up before completion.
+
+Run using Node 26, with `DATABASE_TEST_URI=mongodb://127.0.0.1:27017`, `DATABASE_URI=mongodb://127.0.0.1:27017` and an explicit local `DATABASE_NAME` for the separate readiness fixture. CI's Atlas smoke remains read-only and does not run these local business correctness checks. Record Local and Preview QA plus CI on the same full PR head SHA; local `/api` simulation does not establish Preview PASS.
+
 This directory contains all backend unit, integration, API, and end-to-end test source. Run the commands from `backend/` after `npm ci`:
 
 ~~~bash

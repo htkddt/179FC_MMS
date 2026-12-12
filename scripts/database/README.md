@@ -41,6 +41,10 @@ Each imported document has a stable `mockId` plus `_mockImport.source`. For coll
 
 ## Account/member/team schema and seed
 
+WEB-17 expands the stored account-role enum to `club_admin`, `coach`, `media`, `member`; the ordinary member seed keeps its previous explicit Admin/Member assignments. Deploying new code does not migrate an existing validator. `update-rbac-schema.py` validates existing accounts, then updates only the `accounts` validator without changing documents or indexes. It accepts loopback `_local` targets or an explicitly confirmed Atlas `_preview` target, refuses Production, and uses process environment variables without implicitly reading `.env`. See [exact invocation and Preview boundary](../../backend/README.md#existing-database-validator-and-synthetic-qa).
+
+`provision-rbac-local.py` prepares four persistent synthetic accounts only in `179fc_rbac_manual[_tag]_local`, with hidden user-chosen passwords and normalized `rbac-<role>@example.invalid` aliases. It refuses unrelated records before DDL or writes and keeps account IDs separate from member IDs and titles. Reruns rotate supplied credentials. The automatic tests use UUID versions of this database and clean them up; manual provisioning leaves its database available until deliberate cleanup. No default passwords or Preview writes are included.
+
 From the repository root, validate the graph without `.env` or a database, then seed only after reviewing the local target:
 
 ```powershell
@@ -54,7 +58,7 @@ From `backend/`, `npm run database:seed` invokes the same Python entrypoint. Bot
 | --- | --- | --- |
 | `teams` | Explicit IDs below; all eight teams are seeded, including empty teams | Required nonempty string `id`, `name`; unique `id` |
 | `members` | Preserve `members.js` `id` and `mockId`; add `teamId`, retain `team` display label and all existing synthetic profile fields | Required nonempty string `id`, `name`, `role`, `team`, `teamId`; unique `id`, lookup index on `teamId` |
-| `accounts` | `account-<member.id>`; `memberId` references member `id` | Required nonempty string `id`, `memberId`, `role`; role enum `club_admin` / `member`; unique `id` and unique `memberId` |
+| `accounts` | `account-<member.id>`; `memberId` references member `id` | Required nonempty string `id`, `memberId`, `role`; role enum `club_admin` / `coach` / `media` / `member`; unique `id` and unique `memberId` |
 
 | Team label | Stable ID |
 | --- | --- |
