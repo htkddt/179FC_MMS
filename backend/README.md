@@ -245,6 +245,10 @@ Expected current-account fields are exactly `id: account-jwt-manual-member`, `ro
 
 This verifies backend API access. The frontend sign-in form still creates its separate demo session. This workflow does not write to Preview; a Preview login needs approved provisioning, exact deployment/head verification and a private credential channel.
 
+## RBAC implementation contract — WEB-17
+
+The [four-role design contract](../designs/Access/RBAC.md) specifies the proposed shared decorators/guard, account-role compatibility, global default-deny, explicit public endpoint inventory, ownership, safe 401/403 responses and synthetic acceptance matrix. It is a specification for the next implementation step; the backend still has WEB-15's two-role account/JWT validation and has not implemented this guard. Developer must update this README with the final decorator API, policy precedence, schema/provisioning procedure and test commands when implementing WEB-17. Existing member job titles and the frontend demo session do not grant API permissions.
+
 ## Test Location
 
 Do not add test source to this directory. All backend unit, integration, and end-to-end tests must be created in `../tests/backend/`.
