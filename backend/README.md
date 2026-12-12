@@ -138,7 +138,7 @@ To destructively clear trial data, first verify that the local `DATABASE_NAME` i
 
 The [Sign-in integration handoff](../designs/Sign-in/Sign-in.md#jwt-integration-handoff--179fc-15) defines the design boundary and acceptance cases. The [implemented contract below](#jwt-sign-in-and-current-account-179fc-15) documents the actual endpoints, DTO limits, hash format, JWT configuration and tests. Vercel paths gain `/api`; the frontend still uses its demo session.
 
-179FC-14 provides stable account `id`, `memberId` and `role` (`club_admin` / `member`). This implementation adds optional login aliases and password hashes without default-password seed accounts. Refresh/logout, RBAC, OAuth and frontend integration remain separate scope. WEB-22's read-only non-production Atlas smoke is now integrated; its Database CI result must be verified on this PR's new full head SHA.
+179FC-14 provides stable account `id`, `memberId` and legacy `club_admin` / `member` roles. WEB-15 adds optional login aliases and password hashes without default-password seed accounts. WEB-17 extends account/JWT/schema validation to `club_admin`, `coach`, `media`, `member` and installs global RBAC. Refresh/logout, OAuth and frontend integration remain separate scope. WEB-22's read-only non-production Atlas smoke is integrated; its Database CI result must be verified on each new full PR head SHA.
 
 ## Planned Flow
 
@@ -170,7 +170,7 @@ Local endpoints gain `/api` on Vercel:
 | `POST /v1/auth/sign-in` | JSON `{ "identifier": "email-or-username", "password": "..." }` | `200` with exactly `accessToken`, `tokenType: "Bearer"`, `expiresIn` (seconds) |
 | `GET /v1/auth/me` | `Authorization: Bearer <access-token>` | `200` with exactly `id`, `role`, `memberId` from a fresh account lookup |
 
-Identifiers are trimmed and lowercased, then must match `^[a-z0-9][a-z0-9._+@-]{0,253}$` (1–254 ASCII characters). Email and username are aliases in one account `loginIdentifiers` array (1–2 distinct canonical strings). A unique partial multikey index across that shared namespace prevents email/username collisions across accounts. Authentication also refuses ambiguous matches if legacy data predates the index. Account IDs and member links use stable domain IDs, not MongoDB `_id`. Passwords are 1–1024 UTF-16 code units; case, Unicode and leading/trailing whitespace are preserved. Reject missing/null/non-string fields and unknown properties before account lookup. Registration, credential write endpoints, refresh/logout, OAuth, RBAC and UI integration remain separate work. The frontend retains its demo session.
+Identifiers are trimmed and lowercased, then must match `^[a-z0-9][a-z0-9._+@-]{0,253}$` (1–254 ASCII characters). Email and username are aliases in one account `loginIdentifiers` array (1–2 distinct canonical strings). A unique partial multikey index across that shared namespace prevents email/username collisions across accounts. Authentication also refuses ambiguous matches if legacy data predates the index. Account IDs and member links use stable domain IDs, not MongoDB `_id`. Passwords are 1–1024 UTF-16 code units; case, Unicode and leading/trailing whitespace are preserved. Reject missing/null/non-string fields and unknown properties before account lookup. Registration, credential write endpoints, refresh/logout, OAuth and UI integration remain separate work. The frontend retains its demo session.
 
 `passwordHash` is optional for legacy accounts. Explicit provisioning must use `hashPassword` from `src/auth/password.ts` (compiled as `dist/auth/password.js`), with a private password supplied by the provisioning caller. Format: `scrypt$131072$8$1$<32 lowercase hex salt characters>$<128 lowercase hex derived-key characters>`. It uses Node's asynchronous scrypt, N=131072, r=8, p=1, 16 random salt bytes, 64 derived bytes, and 256 MiB maximum memory. Verification uses `timingSafeEqual`; unknown accounts and unusable/missing hashes still perform a dummy derivation with the same work factors. See [Node crypto documentation](https://nodejs.org/api/crypto.html). Provisioning must normalize aliases with the same rule and ensure `memberId` references a valid member; the authentication API performs no credential/member writes. Never derive credentials from member profile data. Seed accounts receive no default password. Reseeding preserves explicitly provisioned account credentials.
 
@@ -181,15 +181,16 @@ Install updated schema/indexes on a guarded local target using `npm run database
 | `JWT_SECRET` | Private server-only random signing material, at least 32 UTF-8 bytes and not blank; no default. Use separate secrets per environment and keep them out of logs, source and `VITE_` variables. |
 | `JWT_ACCESS_TTL_SECONDS` | Integer 60–3600, default 900. |
 
-Missing `JWT_SECRET` leaves health/readiness available but makes token issuance and verification return safe `503 AUTH_UNAVAILABLE`; an explicitly empty/short/blank secret or invalid TTL fails application construction with variable names only. No token can be issued without valid configuration. HS256 is the only accepted algorithm. Tokens contain `sub` (stable account ID), `role` (`club_admin` or `member`), `iat`, `exp`, `iss: "179fc-mms"` and `aud: "179fc-mms-api"`. Verification requires correct signature, issuer/audience, integer timestamps, valid role, nonempty string subject, expiry, no future issued-at/not-before, and a lifetime no longer than 3600 seconds. `/me` returns the current persisted role and rejects a deleted account. Business permission enforcement remains 179FC-17. JWT options follow the [jsonwebtoken API](https://www.npmjs.com/package/jsonwebtoken).
+Missing `JWT_SECRET` leaves health/readiness available but makes token issuance and verification return safe `503 AUTH_UNAVAILABLE`; an explicitly empty/short/blank secret or invalid TTL fails application construction with variable names only. No token can be issued without valid configuration. HS256 is the only accepted algorithm. Tokens contain `sub` (stable account ID), one of the four account roles, `iat`, `exp`, `iss: "179fc-mms"` and `aud: "179fc-mms-api"`. Verification requires correct signature, issuer/audience, integer timestamps, valid role, nonempty string subject, expiry, no future issued-at/not-before, and a lifetime no longer than 3600 seconds. The guard reads the current persisted account once per protected request; token role claims never decide permissions. Deleted accounts or unknown persisted roles receive `401`; existing valid Admin/Member tokens remain compatible. JWT options follow the [jsonwebtoken API](https://www.npmjs.com/package/jsonwebtoken).
 
-Auth errors contain exactly `statusCode`, `code`, `message`; no submitted values, validation field names, raw driver errors or token details. All auth success/error responses set `Cache-Control: no-store`, including malformed JSON and oversized bodies. The global error filter sanitizes only `/v1/auth` (and its Vercel prefix); other endpoints retain Nest's error envelope. This code does not log credentials, hashes, signing keys, database documents, Authorization headers or issued tokens.
+Auth and protected-route errors contain exactly `statusCode`, `code`, `message`; no submitted values, validation field names, raw driver errors or token details. Auth and guard-protected responses set `Cache-Control: no-store`. The global error filter also covers auth parser errors, including malformed JSON and oversized bodies, and sanitizes errors from protected handlers outside the auth path. Public health/readiness and unmatched URLs retain their existing response behavior. This code does not log credentials, hashes, signing keys, database documents, Authorization headers or issued tokens.
 
 | Status / code | Meaning |
 | --- | --- |
 | `400 VALIDATION_ERROR` | `Check your sign-in details.`; missing/invalid payload or malformed JSON |
 | `401 INVALID_CREDENTIALS` | `Email or username, or password is incorrect.`; unknown account, wrong password, missing/unusable hash or ambiguous account |
 | `401 UNAUTHENTICATED` | `Please sign in to continue.`; absent/malformed header, invalid/expired JWT or missing current account |
+| `403 FORBIDDEN` | `You do not have permission to perform this action.`; missing/invalid policy, wrong role or failed ownership |
 | `413 PAYLOAD_TOO_LARGE` | Body exceeds the HTTP parser limit; safe sign-in message |
 | `503 AUTH_UNAVAILABLE` | `Sign-in is temporarily unavailable. Try again.`; missing signing configuration, disabled/unavailable MongoDB or derivation failure |
 | `500 INTERNAL_ERROR` | Generic retry message; unexpected auth failure |
@@ -247,7 +248,38 @@ This verifies backend API access. The frontend sign-in form still creates its se
 
 ## RBAC implementation contract — WEB-17
 
-The [four-role design contract](../designs/Access/RBAC.md) specifies the proposed shared decorators/guard, account-role compatibility, global default-deny, explicit public endpoint inventory, ownership, safe 401/403 responses and synthetic acceptance matrix. It is a specification for the next implementation step; the backend still has WEB-15's two-role account/JWT validation and has not implemented this guard. Developer must update this README with the final decorator API, policy precedence, schema/provisioning procedure and test commands when implementing WEB-17. Existing member job titles and the frontend demo session do not grant API permissions.
+`AuthModule` registers `AccessPolicyGuard` through `APP_GUARD`, covering all controllers imported into `AppModule`, including future feature modules. Import shared decorators from `src/auth/access-policy.ts`:
+
+| Decorator | Policy |
+| --- | --- |
+| `@Public()` | No authentication lookup, even if a malformed Bearer token is supplied |
+| `@Authenticated()` | Any valid current account in the four-role enum |
+| `@Roles('club_admin', 'coach')` | OR within the explicit role list; no implicit Admin bypass |
+| `@OwnedBy('account', Resolver)` with `@Roles(...)` | Role AND server-resolved owner equals account `id` |
+| `@OwnedBy('member', Resolver)` with `@Roles(...)` | Role AND server-resolved owner equals `memberId` |
+| `@Principal()` parameter | Frozen server-created `{ id, role, memberId }`; use in protected handlers |
+
+A method declaration replaces the entire controller policy, including ownership. Without a method declaration, the controller policy is inherited. Missing policy, empty/unknown roles, conflicting or repeated base decorators, malformed metadata, standalone ownership, or an unavailable resolver deny access. Protected/default-deny routes authenticate first (`401`), then check policy/roles/ownership (`403`). Invalid current account roles are `401`; database/auth outages are `503 AUTH_UNAVAILABLE`. `/me` returns the guard's principal without a second account lookup. `request.user`, request fields, browser storage, member job titles and JWT role claims do not grant permissions.
+
+Ownership resolvers extend `OwnershipResolver`, are singleton `@Injectable()` providers registered in an imported feature module, and implement `resolve(request, principal): Promise<string | null>`. Validate the resource lookup key and load the owner from a trusted repository; return the account or member owner ID according to the declared namespace. Return `null` for missing resources/owners. Throw a safe service error for dependency outages; unexpected errors are sanitized to `500`. Never return client-supplied owner fields. Future mutations must also check owner/permission at the write boundary when ownership can change concurrently.
+
+Only `GET /health`, `GET /health/ready`, and `POST /v1/auth/sign-in` are explicitly public. `GET /v1/auth/me` is authenticated for all four roles. Vercel adds `/api`. No business permissions or production demonstration endpoints are added. The [design contract](../designs/Access/RBAC.md) contains the baseline permission matrix and future frontend integration states; frontend login/UI integration remains separate work.
+
+### Existing database validator and synthetic QA
+
+Deploying code does not update an existing MongoDB validator. After privately reviewing the target and setting `DATABASE_ENABLED=true`, `DATABASE_URI` and `DATABASE_NAME` in the operator's environment, run from the repository root:
+
+```powershell
+python scripts/database/update-rbac-schema.py --target local
+```
+
+This accepts loopback `_local` databases, checks all existing accounts against the new schema and only runs `collMod` on `accounts`; it never changes documents, grants roles, reseeds, or creates indexes. Resolve invalid legacy documents privately before retrying. For an authorized Preview operation, use `--target preview` with independently confirmed `DATABASE_DEPLOY_HOST` and `DATABASE_DEPLOY_NAME`; it requires verified Atlas TLS and an exact `_preview` target. Production is refused. These commands do not load `.env` implicitly. Cloud migration/provisioning requires the separately authorized operator; CI remains read-only.
+
+For a persistent **local-only** synthetic four-role fixture, start loopback MongoDB and run `python scripts/database/provision-rbac-local.py`. It prompts privately for each password, accepts only `179fc_rbac_manual[_tag]_local`, refuses unrelated records before writes, installs schema/indexes and creates four account/member pairs. Identifiers are `rbac-<role>@example.invalid`, account IDs `account-rbac-<role>` and member IDs `rbac-<role>`. All member titles are `Player`, independent of account roles. Reruns rotate explicitly supplied passwords; no default password exists. Start the backend using this exact database and a private signing key as in the manual JWT walkthrough above. Do not seed the shared member fixture over these accounts, since that seed deliberately retains its original Admin/Member assignments.
+
+Preview QA uses four separately provisioned synthetic accounts in the confirmed Preview database, one for each stored role, with valid synthetic member links and normalized unique aliases. The authorized operator supplies private hashes using `hashPassword` and credentials through a private channel; never copy real members, reseed an existing Preview database, or post passwords/tokens on the ticket. Apply the validator first, verify the deployment's full PR head SHA, then test sign-in and `/api/v1/auth/me` for all four persisted roles. No cloud writes are part of the local self-check. Role/ownership/default-deny test controllers exist only under `tests/backend/` and must not be deployed to demonstrate permissions.
+
+`npm run test:ci` includes the four-role HTTP matrix, public inventory, global default-deny, policy conflicts/overrides, ownership, spoofing, no-store, safe errors and `/api` prefix checks. `npm run test:database` uses real loopback MongoDB, a UUID database, the real password/JWT/repository flow and synthetic resources to check all four stored roles, stale claims, title changes, ownership, invalid/deleted accounts and outages; it cleans up its database. Run the opt-in Python suite documented in [database tests](../tests/database/README.md) for validator migration, provisioning and legacy seed regressions. QA Local, Preview and CI evidence must refer to the same full candidate SHA; local self-check does not establish Preview or CI PASS.
 
 ## Test Location
 

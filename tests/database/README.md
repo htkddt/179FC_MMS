@@ -1,5 +1,19 @@
 # Database Tests
 
+## RBAC schema and provisioning — WEB-17
+
+`test_rbac.py` covers the four-role schema, legacy seed assignment independent of job titles, unsafe target/password rejection before connecting, production/unconfirmed Preview migration refusal, and opt-in MongoDB provisioning/migration checks. Live cases verify existing-validator expansion without document changes, all four permitted roles, unknown-role rejection, refusal of invalid legacy records before DDL, rerun identity stability and unrelated-data preservation.
+
+With MongoDB running on loopback, run from the repository root:
+
+```powershell
+$env:RUN_DATABASE_TESTS = 'true'
+$env:DATABASE_TEST_URI = 'mongodb://127.0.0.1:27017'
+python -m unittest discover -s tests/database -v
+```
+
+Build the backend first for the existing Python/Node password interoperability check. All live RBAC resources use UUID `_local` databases and are removed by cleanup hooks. Without the opt-in flag, live cases skip and do not count as QA database PASS. [Backend RBAC operations](../../backend/README.md#existing-database-validator-and-synthetic-qa) document the schema-only migration, persistent local four-role fixture and separately authorized Preview preparation. No Preview or Production write is performed by these tests.
+
 Python `unittest` covers the synthetic account/member/team graph separately from the backend Node suites. Run commands from the repository root with Python 3.10+:
 
 ```powershell

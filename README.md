@@ -188,7 +188,7 @@ The backend exposes `POST /v1/auth/sign-in` and `GET /v1/auth/me` (`/api` prefix
 | Workstream | Planning | Foundation | Feature Development | Test Coverage | Current Result |
 | --- | --- | --- | --- | --- | --- |
 | Frontend | Complete | Complete | In progress | Initial coverage | Responsive guest-capable React portal with mock sign-in for protected Employees/Organization, dashboard, member directory/profile, interactive organization chart, posts, settings, help, and 179 Assist |
-| Backend | Complete | MongoDB local schemas and synthetic seed | JWT sign-in/current-account implemented | Node unit/HTTP/JWT, real local MongoDB and Python seed checks | Health/readiness, access JWTs and safe account projection; frontend remains on mocks |
+| Backend | Complete | MongoDB schemas and synthetic seed | JWT sign-in/current-account and four-role RBAC implemented | Node HTTP/JWT/policy matrix, real local MongoDB and Python schema/seed checks | Global default-deny, explicit public routes, role/ownership policies and safe 401/403; frontend remains on mocks |
 | Chatbot | Complete | Not started | Not started | Planned | FastAPI delivery plan |
 | Designs | Complete | Not started | Not started | Not started | Asset and handoff plan |
 | Scripts | Complete | Local seed and mock importer complete | In progress | Separate Python unittest suites under tests/database | Guarded synthetic seed/importer with shared domain ownership, indexes and validation |
