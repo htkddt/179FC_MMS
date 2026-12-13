@@ -6,7 +6,7 @@ import { AuthExceptionFilter } from './auth/auth.errors';
  */
 export function configureHttpApplication(app: INestApplication): void {
   app.enableCors();
-  // A global, path-scoped filter also covers JSON parsing before controller dispatch.
+  // Sanitize auth paths (including parser errors) and all guard-marked protected requests.
   app.useGlobalFilters(new AuthExceptionFilter(app.getHttpAdapter()));
   app.useGlobalPipes(
     new ValidationPipe({

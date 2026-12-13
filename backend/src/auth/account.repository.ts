@@ -2,10 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Document, Filter } from 'mongodb';
 import { DatabaseClientService } from '../database/database-client.service';
 import { authUnavailable } from './auth.errors';
+import { AccountRole, isAccountRole } from './account-role';
 
 export interface CurrentAccount {
   id: string;
-  role: 'club_admin' | 'member';
+  role: AccountRole;
   memberId: string;
 }
 
@@ -41,7 +42,7 @@ export class AccountRepository {
     const account = records[0];
     if (typeof account.id !== 'string' || !account.id ||
         typeof account.memberId !== 'string' || !account.memberId ||
-        !['club_admin', 'member'].includes(account.role)) return null;
+        !isAccountRole(account.role)) return null;
     return {
       id: account.id, role: account.role, memberId: account.memberId,
       ...(credentials && typeof account.passwordHash === 'string' ? { passwordHash: account.passwordHash } : {}),

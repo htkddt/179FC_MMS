@@ -7,13 +7,17 @@ import { configureHttpApplication } from '../../../backend/src/app.config';
 import { AuthModule } from '../../../backend/src/auth/auth.module';
 import { AccessTokenService } from '../../../backend/src/auth/access-token.service';
 import { RefreshSessionRepository } from '../../../backend/src/auth/refresh-session.repository';
+import { AccountRepository } from '../../../backend/src/auth/account.repository';
 import { authTestConfig } from '../fixtures/auth-config';
 
 test('refresh/logout/revoke reject invalid payloads before persistence and sanitize parser/errors', async () => {
   let calls = 0;
   const fail = () => { calls++; throw new Error('synthetic-private-driver-detail'); };
+  const account = { id: 'synthetic-account', memberId: 'synthetic-member', role: 'member' as const };
+  const tokens = new AccessTokenService(authTestConfig({ JWT_SECRET: randomUUID() + randomUUID() }));
   const module = await Test.createTestingModule({ imports: [AuthModule] })
-    .overrideProvider(AccessTokenService).useValue(new AccessTokenService(authTestConfig({ JWT_SECRET: randomUUID() + randomUUID() })))
+    .overrideProvider(AccessTokenService).useValue(tokens)
+    .overrideProvider(AccountRepository).useValue({ findById: async () => account })
     .overrideProvider(RefreshSessionRepository).useValue({ findAccountId: fail, rotate: fail, logout: fail, revoke: fail })
     .compile();
   const app = module.createNestApplication({ logger: false });
@@ -26,8 +30,9 @@ test('refresh/logout/revoke reject invalid payloads before persistence and sanit
       const key = route === 'revoke' ? 'sessionId' : 'refreshToken';
       for (const payload of [{}, [], { [key]: null }, { [key]: 123 }, { [key]: {} }, { [key]: [] },
         { [key]: 'bad' }, { ...valid, privateField: true }, { [key]: `${valid[key as keyof typeof valid]}\n` }]) {
-        const result = await request(app.getHttpServer()).post(`/v1/auth/${route}`).send(payload)
-          .expect(400).expect('Cache-Control', 'no-store');
+        const call = request(app.getHttpServer()).post(`/v1/auth/${route}`).send(payload);
+        if (route === 'revoke') call.set('Authorization', `Bearer ${tokens.issue(account)}`);
+        const result = await call.expect(400).expect('Cache-Control', 'no-store');
         assert.equal(result.body.code, 'VALIDATION_ERROR');
         assert.deepEqual(Object.keys(result.body).sort(), ['code', 'message', 'statusCode']);
       }
@@ -36,6 +41,9 @@ test('refresh/logout/revoke reject invalid payloads before persistence and sanit
       await request(app.getHttpServer()).post(`/v1/auth/${route}`).send({ [key]: 'x'.repeat(110000) })
         .expect(413).expect('Cache-Control', 'no-store');
     }
+    assert.equal(calls, 0);
+    await request(app.getHttpServer()).post('/v1/auth/revoke').send({ sessionId: randomUUID() })
+      .expect(401).expect('Cache-Control', 'no-store');
     assert.equal(calls, 0);
     const failed = await request(app.getHttpServer()).post('/v1/auth/refresh').send({ refreshToken: token })
       .expect(500).expect('Cache-Control', 'no-store');

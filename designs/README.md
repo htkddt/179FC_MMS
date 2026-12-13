@@ -59,6 +59,10 @@ Historical exports do not include a Figma source URL or known export date. The S
 
 ## UI and component overview
 
+### Access policy contract — WEB-17
+
+The [four-role RBAC contract](Access/RBAC.md) defines Admin (`club_admin`), Coach (`coach`), Media (`media`) and Member (`member`), global default-deny, explicit public endpoints, ownership, and observable 401/403 states. It includes the baseline policy matrix and synthetic Local/PR Preview acceptance cases. This Markdown-only specification does not add a screen, change PNG/Figma assets, implement backend guards, or replace the frontend demo session. Feature-specific permission matrices remain with their feature tickets.
+
 ### Shared portal shell
 
 `AppShell` wraps every default portal page and owns the desktop layout: a fixed sidebar, page header, and content area. Dashboard, Posts, Settings, Help, and 179 Assist render for guests; Employees, member profiles, and Organization use the mock-session route guard.

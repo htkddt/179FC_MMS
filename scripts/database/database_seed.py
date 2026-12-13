@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONNECT_TIMEOUT_MS = 5_000
 SEED_SOURCE = "179fc-local-domain-v1"
 MEMBER_SOURCE = "frontend/src/mocks/members.js:members"
-ACCOUNT_ROLES = ("club_admin", "member")
+ACCOUNT_ROLES = ("club_admin", "coach", "media", "member")
 # Explicit IDs survive display-name changes and include teams with no members.
 TEAM_CATALOG = (
     ("first-team", "First Team"),

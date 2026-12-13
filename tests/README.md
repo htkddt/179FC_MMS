@@ -26,6 +26,8 @@ tests/
 
 ## Implemented backend checks
 
+- WEB-17 adds the four-role/global default-deny/ownership HTTP matrix to `npm run test:integration`, using both local and `/api` paths. `npm run test:database` additionally checks the same security boundaries through actual password/JWT/repository requests and four synthetic persisted roles on loopback MongoDB. Python `test_rbac.py` checks schema migration/provisioning safety and legacy compatibility. See [backend coverage](backend/README.md#four-role-rbac--web-17) and [database coverage](database/README.md#rbac-schema-and-provisioning--web-17). Preview/CI still require independent evidence on the full PR head SHA.
+
 - From `backend/`, run `npm run test:unit` for health, database startup safety, JWT claim/configuration verification and scrypt password checks.
 - JWT HTTP checks run in `npm run test:integration`; real MongoDB sign-in/current-account and credential schema/index checks run in `npm run test:database` alongside bootstrap readiness. The database runner requires Python dependencies and uses a disposable UUID loopback database for auth fixtures. See [backend auth test scope](backend/README.md#mongodb-test-boundary).
 - Run `npm run test:integration` for the Nest application, `GET /health` response contract, and the production `ValidationPipe` success/failure behavior. Supertest temporarily binds an OS-assigned loopback listener for each request and releases it when that request settles; the `after` hook calls `app.close()` for the Nest application and remaining handles. The scripts set `DATABASE_ENABLED=false`, so the suite never uses port `3000` or requires MongoDB.

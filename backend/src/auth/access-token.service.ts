@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { sign, verify } from 'jsonwebtoken';
 import { CurrentAccount } from './account.repository';
 import { authUnavailable, unauthenticated } from './auth.errors';
+import { isAccountRole } from './account-role';
 
 const issuer = '179fc-mms';
 const audience = '179fc-mms-api';
@@ -41,7 +42,7 @@ export class AccessTokenService {
       const claims = verify(token, this.secret!, { algorithms: ['HS256'], issuer, audience });
       const now = Math.floor(Date.now() / 1000);
       if (typeof claims === 'string' || typeof claims.sub !== 'string' || !claims.sub ||
-          !['club_admin', 'member'].includes(claims.role) ||
+          !isAccountRole(claims.role) ||
           !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp) ||
           claims.iat! > now || claims.exp! <= claims.iat! || claims.exp! - claims.iat! > 3600) {
         throw unauthenticated();
