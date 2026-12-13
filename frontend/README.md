@@ -316,6 +316,8 @@ Guest users may browse the public portal routes, but Employees, member profiles,
 
 Shared frontend/backend CI orchestration tests live in `../tests/deployment/integration/ci-workflow.test.mjs` and run through backend `npm run test:deployment`, rather than frontend `npm test`.
 
+Both frontend CI jobs explicitly checkout `${{ github.event.pull_request.head.sha || github.sha }}`. Their `Verify checked out revision` step logs and compares the expected/full checkout SHA before Node setup or dependency installation, failing on a mismatch. This aligns Build and Test with the full PR head used for QA; non-PR callers use their event SHA. Collect this log evidence with Backend CI on the same candidate.
+
 Do not add test source to this directory. Frontend tests live in `../tests/frontend/`. Run logic checks with `npm test`, and Help/Settings/Organization/guest-access browser checks with `npm run test:browser`. Playwright is a development dependency; its config starts Vite automatically on port 5180. Windows uses installed Microsoft Edge by default. See [runner setup and coverage](../tests/frontend/README.md).
 
 ## Documentation Rule

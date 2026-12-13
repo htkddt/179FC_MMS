@@ -11,6 +11,8 @@ import { AccessTokenService } from '../../../backend/src/auth/access-token.servi
 import { AuthModule } from '../../../backend/src/auth/auth.module';
 import { authUnavailable } from '../../../backend/src/auth/auth.errors';
 import { hashPassword } from '../../../backend/src/auth/password';
+import { RefreshSessionRepository } from '../../../backend/src/auth/refresh-session.repository';
+import { randomUUID } from 'node:crypto';
 
 const secret = 'synthetic-http-signing-key-do-not-use-in-production';
 const password = '  Synthetic password \u00e9  ';
@@ -40,6 +42,12 @@ describe('JWT HTTP contract', { timeout: 30000 }, () => {
         },
         findById: lookup,
       })
+      .overrideProvider(RefreshSessionRepository).useValue({
+        create: async (accountId: string, ttl: number) => ({
+          session: { _id: randomUUID(), accountId, expiresAt: new Date(Date.now() + ttl * 1000) },
+          refreshToken: 'synthetic-not-a-real-refresh-token',
+        }),
+      })
       .overrideProvider(AccessTokenService).useValue(tokens).compile();
     app = module.createNestApplication();
     const capture = (...values: unknown[]) => { logs.push(values.map(String).join(' ')); };
@@ -57,7 +65,7 @@ describe('JWT HTTP contract', { timeout: 30000 }, () => {
     for (const identifier of ['  SYNTHETIC@EXAMPLE.INVALID ', 'SYNTHETIC-USER']) {
       const result = await request(app.getHttpServer()).post('/v1/auth/sign-in')
         .send({ identifier, password }).expect(200).expect('Cache-Control', 'no-store');
-      assert.deepEqual(Object.keys(result.body).sort(), ['accessToken', 'expiresIn', 'tokenType']);
+      assert.deepEqual(Object.keys(result.body).sort(), ['accessToken', 'expiresIn', 'refreshExpiresIn', 'refreshToken', 'sessionId', 'tokenType']);
       assert.equal(result.body.tokenType, 'Bearer');
       assert.equal(result.body.expiresIn, 900);
       const claims = decode(result.body.accessToken) as Record<string, unknown>;

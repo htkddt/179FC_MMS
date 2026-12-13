@@ -1,6 +1,7 @@
 """Provision one synthetic JWT login in an isolated loopback-only manual database."""
 
 import argparse
+from datetime import datetime, timezone
 import getpass
 import hashlib
 import re
@@ -35,6 +36,10 @@ def provision(uri: str, name: str, password: str) -> dict:
         database = client[name]
         # Refuse any unrelated data before DDL or writes, including on reruns.
         for collection in database.list_collection_names():
+            if collection == "refresh_sessions":
+                if database[collection].count_documents({"accountId": {"$ne": ACCOUNT_ID}}, limit=1):
+                    raise seed.SeedError("Manual JWT database contains unrelated sessions.")
+                continue
             if collection not in dataset:
                 raise seed.SeedError("Manual JWT database contains unrelated collections.")
             expected_ids = {document["id"] for document in dataset[collection]}
@@ -53,6 +58,11 @@ def provision(uri: str, name: str, password: str) -> dict:
         database.accounts.update_one(
             {"id": ACCOUNT_ID, **seed.owner_filter("accounts")},
             {"$set": {"loginIdentifiers": [IDENTIFIER, "jwt-manual"], "passwordHash": password_hash}},
+        )
+        # Explicit local credential rotation must also invalidate this account's refresh families.
+        database.refresh_sessions.update_many(
+            {"accountId": ACCOUNT_ID, "revokedAt": None},
+            {"$set": {"revokedAt": datetime.now(timezone.utc)}},
         )
     return {"id": ACCOUNT_ID, "memberId": MEMBER_ID, "role": "member", "identifier": IDENTIFIER}
 

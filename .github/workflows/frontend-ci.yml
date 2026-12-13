@@ -13,6 +13,18 @@ jobs:
     steps:
       - name: Check out pull request revision
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify checked out revision
+        shell: bash
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ACTUAL_HEAD_SHA="$(git rev-parse HEAD)"
+          echo "Expected revision: $EXPECTED_HEAD_SHA"
+          echo "Checked out revision: $ACTUAL_HEAD_SHA"
+          test "$ACTUAL_HEAD_SHA" = "$EXPECTED_HEAD_SHA"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -36,6 +48,18 @@ jobs:
     steps:
       - name: Check out pull request revision
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify checked out revision
+        shell: bash
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ACTUAL_HEAD_SHA="$(git rev-parse HEAD)"
+          echo "Expected revision: $EXPECTED_HEAD_SHA"
+          echo "Checked out revision: $ACTUAL_HEAD_SHA"
+          test "$ACTUAL_HEAD_SHA" = "$EXPECTED_HEAD_SHA"
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
