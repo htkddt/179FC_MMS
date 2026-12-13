@@ -1,6 +1,7 @@
 """Guarded manual-account provisioning; never creates a permanent test login."""
 
 import os
+from datetime import datetime, timedelta, timezone
 import importlib.util
 from pathlib import Path
 import secrets
@@ -75,10 +76,31 @@ class ProvisionMongoTests(unittest.TestCase):
             capture_output=True, text=True, timeout=15)
         self.assertEqual(0, result.returncode, "Node must verify the Python-provisioned synthetic hash; build backend first")
         self.assertEqual("", result.stdout)
+        now = datetime.now(timezone.utc)
+        session_id = str(uuid.uuid4())
+        self.db.refresh_sessions.insert_one({
+            "_id": session_id, "accountId": manual.ACCOUNT_ID, "currentHash": "a" * 64,
+            "usedHashes": [], "rotations": 0, "createdAt": now,
+            "expiresAt": now + timedelta(days=7), "revokedAt": None,
+        })
         manual.provision(self.uri, self.name, "Rotated " + password)
         updated = self.db.accounts.find_one({"id": manual.ACCOUNT_ID})
         self.assertEqual(account["_id"], updated["_id"])
         self.assertNotEqual(account["passwordHash"], updated["passwordHash"])
+        self.assertIsNotNone(self.db.refresh_sessions.find_one({"_id": session_id})["revokedAt"])
+
+    def test_refuses_unrelated_sessions_before_credential_changes(self):
+        manual.provision(self.uri, self.name, "Synthetic only")
+        account = self.db.accounts.find_one({"id": manual.ACCOUNT_ID})
+        now = datetime.now(timezone.utc)
+        self.db.refresh_sessions.insert_one({
+            "_id": str(uuid.uuid4()), "accountId": "unrelated-account", "currentHash": "b" * 64,
+            "usedHashes": [], "rotations": 0, "createdAt": now,
+            "expiresAt": now + timedelta(days=7), "revokedAt": None,
+        })
+        with self.assertRaises(seed.SeedError):
+            manual.provision(self.uri, self.name, "Rotated synthetic only")
+        self.assertEqual(account, self.db.accounts.find_one({"id": manual.ACCOUNT_ID}))
 
     def test_preserves_unrelated_records_before_any_schema_or_data_changes(self):
         self.db.members.insert_one({"id": "unrelated", "sentinel": "synthetic"})

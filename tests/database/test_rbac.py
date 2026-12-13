@@ -1,6 +1,7 @@
 """Four-role schema and isolated provisioning safeguards, with opt-in real MongoDB."""
 
 import importlib.util
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import secrets
@@ -108,6 +109,40 @@ class RbacMongo(unittest.TestCase):
             rbac.provision(self.uri, self.name, {role: secrets.token_urlsafe(16) for role in seed.ACCOUNT_ROLES})
         self.assertEqual(original, list(self.db.accounts.find()))
         self.assertEqual(["accounts"], self.db.list_collection_names())
+
+    def session(self, account_id):
+        return {"_id": str(uuid.uuid4()), "accountId": account_id, "currentHash": secrets.token_hex(32),
+                "usedHashes": [], "rotations": 0, "createdAt": datetime.now(timezone.utc),
+                "expiresAt": datetime.now(timezone.utc) + timedelta(hours=1), "revokedAt": None}
+
+    def test_rerun_after_sign_in_revokes_only_fixture_sessions_and_keeps_family_records(self):
+        passwords = {role: secrets.token_urlsafe(16) for role in seed.ACCOUNT_ROLES}
+        summaries = rbac.provision(self.uri, self.name, passwords)
+        for account in summaries:
+            self.db.refresh_sessions.insert_one(self.session(account["id"]))
+        before = list(self.db.refresh_sessions.find())
+        rbac.provision(self.uri, self.name, passwords)
+        after = list(self.db.refresh_sessions.find())
+        self.assertEqual({s["_id"] for s in before}, {s["_id"] for s in after})
+        for original, updated in zip(before, after):
+            self.assertIsInstance(updated.pop("revokedAt"), datetime)
+            original.pop("revokedAt")
+            self.assertEqual(original, updated)
+        indexes = {index["name"]: index for index in self.db.refresh_sessions.list_indexes()}
+        self.assertEqual(0, indexes["refresh_session_expiry"]["expireAfterSeconds"])
+        self.assertIn("refresh_session_account", indexes)
+
+    def test_unrelated_sessions_refused_before_any_credential_or_schema_changes(self):
+        passwords = {role: secrets.token_urlsafe(16) for role in seed.ACCOUNT_ROLES}
+        rbac.provision(self.uri, self.name, passwords)
+        self.db.refresh_sessions.insert_one(self.session("unrelated-account"))
+        original = list(self.db.accounts.find())
+        options = self.db.refresh_sessions.options()
+        with self.assertRaisesRegex(seed.SeedError, "unrelated sessions"):
+            rbac.provision(self.uri, self.name, passwords)
+        self.assertEqual(original, list(self.db.accounts.find()))
+        self.assertEqual(options, self.db.refresh_sessions.options())
+        self.assertIsNone(self.db.refresh_sessions.find_one()["revokedAt"])
 
     def test_schema_update_rejects_invalid_existing_records_without_replacing_validator(self):
         self.db.create_collection("accounts", validator={"role": {"$type": "string"}})

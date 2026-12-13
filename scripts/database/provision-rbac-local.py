@@ -1,6 +1,7 @@
 """Provision four synthetic roles only in an isolated, loopback RBAC database."""
 
 import argparse
+from datetime import datetime, timezone
 import getpass
 import hashlib
 import re
@@ -37,7 +38,12 @@ def provision(uri: str, name: str, passwords: dict) -> list[dict]:
     with MongoClient(uri, directConnection=True, connectTimeoutMS=5000,
                      serverSelectionTimeoutMS=5000, socketTimeoutMS=5000) as client:
         database = client[name]
+        account_ids = [account["id"] for account in dataset["accounts"]]
         for collection in database.list_collection_names():
+            if collection == "refresh_sessions":
+                if database[collection].count_documents({"accountId": {"$nin": account_ids}}, limit=1):
+                    raise seed.SeedError("RBAC database contains unrelated sessions.")
+                continue
             if collection not in dataset:
                 raise seed.SeedError("RBAC database contains unrelated collections.")
             expected_ids = {document["id"] for document in dataset[collection]}
@@ -59,6 +65,10 @@ def provision(uri: str, name: str, passwords: dict) -> list[dict]:
             role = account["role"]
             database.accounts.update_one({"id": account["id"], **seed.owner_filter("accounts")},
                 {"$set": {"loginIdentifiers": [f"rbac-{role}@example.invalid"], "passwordHash": credentials[role]}})
+        database.refresh_sessions.update_many(
+            {"accountId": {"$in": account_ids}, "revokedAt": None},
+            {"$set": {"revokedAt": datetime.now(timezone.utc)}},
+        )
     return [{"id": a["id"], "memberId": a["memberId"], "role": a["role"],
              "identifier": f"rbac-{a['role']}@example.invalid"} for a in dataset["accounts"]]
 

@@ -12,7 +12,7 @@ import request from 'supertest';
 import { AppModule } from '../../../backend/src/app.module';
 import { configureHttpApplication } from '../../../backend/src/app.config';
 import { ACCOUNT_ROLES } from '../../../backend/src/auth/account-role';
-import { CurrentAccount } from '../../../backend/src/auth/account.repository';
+import { AccountRepository } from '../../../backend/src/auth/account.repository';
 import { AccessTokenService } from '../../../backend/src/auth/access-token.service';
 import { OwnedBy, OwnershipResolver, Roles } from '../../../backend/src/auth/access-policy';
 import { DatabaseConfigService } from '../../../backend/src/database/database-config.module';
@@ -66,15 +66,47 @@ test('four persisted roles enforce JWT, policies, ownership and role changes thr
     await app.init();
     const db = app.get(DatabaseClientService).getDatabase();
     const headers = new Map<string, string>();
+    const refreshTokens = new Map<string, string>();
+    const sessionIds = new Map<string, string>();
     for (const role of ACCOUNT_ROLES) {
       const login = await request(app.getHttpServer()).post('/v1/auth/sign-in')
         .send({ identifier: `rbac-${role}@example.invalid`, password }).expect(200);
       headers.set(role, `Bearer ${login.body.accessToken}`);
+      refreshTokens.set(role, login.body.refreshToken);
+      sessionIds.set(role, login.body.sessionId);
       const me = await request(app.getHttpServer()).get('/v1/auth/me').set('Authorization', headers.get(role)!).expect(200);
       assert.deepEqual(me.body, { id: `account-rbac-${role}`, role, memberId: `rbac-${role}` });
       const before = writes;
       await request(app.getHttpServer()).post('/synthetic-rbac/unclassified').set('Authorization', headers.get(role)!).expect(403);
       assert.equal(writes, before);
+    }
+    // WEB-16 lifecycle remains available with the global access guard for every role.
+    for (const [index, role] of ACCOUNT_ROLES.entries()) {
+      const first = await request(app.getHttpServer()).post('/v1/auth/refresh')
+        .set('Authorization', 'Bearer expired-or-malformed')
+        .send({ refreshToken: refreshTokens.get(role) }).expect(200).expect('Cache-Control', 'no-store');
+      assert.equal(first.body.sessionId, sessionIds.get(role));
+      const otherRole = ACCOUNT_ROLES[(index + 1) % ACCOUNT_ROLES.length];
+      await request(app.getHttpServer()).post('/v1/auth/revoke')
+        .set('Authorization', headers.get(otherRole)!).send({ sessionId: first.body.sessionId }).expect(204);
+      // A different account, including Admin, cannot revoke this family.
+      const second = await request(app.getHttpServer()).post('/v1/auth/refresh')
+        .send({ refreshToken: first.body.refreshToken }).expect(200);
+      await request(app.getHttpServer()).post('/v1/auth/revoke')
+        .send({ sessionId: second.body.sessionId }).expect(401);
+      const principalLookups = context.mock.method(app.get(AccountRepository), 'findById');
+      await request(app.getHttpServer()).post('/v1/auth/revoke?role=club_admin&accountId=other')
+        .set('Authorization', headers.get(role)!).send({ sessionId: second.body.sessionId }).expect(204);
+      assert.equal(principalLookups.mock.callCount(), 1);
+      principalLookups.mock.restore();
+      await request(app.getHttpServer()).post('/v1/auth/refresh')
+        .send({ refreshToken: second.body.refreshToken }).expect(401);
+      const anotherLogin = await request(app.getHttpServer()).post('/v1/auth/sign-in')
+        .send({ identifier: `rbac-${role}@example.invalid`, password }).expect(200);
+      await request(app.getHttpServer()).post('/v1/auth/logout').set('Authorization', 'Bearer malformed')
+        .send({ refreshToken: anotherLogin.body.refreshToken }).expect(204).expect('Cache-Control', 'no-store');
+      await request(app.getHttpServer()).post('/v1/auth/refresh')
+        .send({ refreshToken: anotherLogin.body.refreshToken }).expect(401);
     }
     for (const required of ACCOUNT_ROLES) for (const role of [undefined, ...ACCOUNT_ROLES]) {
       const call = request(app.getHttpServer()).get(`/synthetic-rbac/${required}?role=${required}`)

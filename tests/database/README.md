@@ -2,6 +2,8 @@
 
 ## RBAC schema and provisioning — WEB-17
 
+After WEB-16 integration, the RBAC provisioner must rerun with an empty or fixture-owned `refresh_sessions` collection, revoke active fixture families on password rotation without deleting them, preserve the TTL/account indexes, and refuse unrelated sessions before schema/credential writes. Two live cases in `test_rbac.py` verify these boundaries in disposable UUID databases.
+
 `test_rbac.py` covers the four-role schema, legacy seed assignment independent of job titles, unsafe target/password rejection before connecting, production/unconfirmed Preview migration refusal, and opt-in MongoDB provisioning/migration checks. Live cases verify existing-validator expansion without document changes, all four permitted roles, unknown-role rejection, refusal of invalid legacy records before DDL, rerun identity stability and unrelated-data preservation.
 
 With MongoDB running on loopback, run from the repository root:
@@ -40,6 +42,8 @@ This suite is skipped unless `RUN_DATABASE_TESTS=true`. A skipped suite is not d
 Live checks cover two CLI seed runs, repeatable `_id` values and counts, preservation of unrelated and stale records, enrichment of legacy imported members, ownership/ID/link collisions before writes, MongoDB shape/role validators and unique indexes, invalid graphs without database effects, and seed/importer interoperability in both orders.
 
 Credential regressions verify that legacy accounts remain without credentials, reseeding preserves explicitly provisioned hashes/aliases, and MongoDB rejects duplicate, mixed-case, empty or repeated aliases. Cross-collection references are checked by the seed before writing. MongoDB JSON Schema alone does not enforce foreign keys; arbitrary direct writes must use their own relationship validation. HTTP/JWT behavior is covered separately by `tests/backend/integration/auth-mongodb.test.ts` through backend `npm run test:database`.
+
+WEB-16's initializer adds an empty `refresh_sessions` collection with strict hash/state schema and expiry/account indexes; domain seed result counts still describe only teams, members and accounts. Manual provisioner regressions cover reprovisioning with an existing owned session, refresh revocation on explicit password rotation and refusing unrelated sessions before credential changes. Real refresh HTTP/race/persistence tests live in `tests/backend/integration/refresh-mongodb.test.ts` and run through the backend database command.
 
 ## QA local correctness and CI boundary
 
